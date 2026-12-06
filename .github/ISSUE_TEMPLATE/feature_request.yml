@@ -1,0 +1,33 @@
+name: Feature or Theme Request
+description: Suggest a new feature, reading/writing improvement, or e-ink theme for Seeker
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Have an idea to make Seeker better? Tell us what you'd like to see!
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - Markdown Editor & Writing
+        - EPUB Library & E-Reader
+        - E-Ink Surface / Themes / Typography
+        - App Icons & UI Polish
+        - Config & Keybinds
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe your idea
+      description: What should it do, and why would it improve your reading or writing workflow?
+    validations:
+      required: true
+  - type: textarea
+    id: inspiration
+    attributes:
+      label: Inspiration (optional)
+      description: Mention any device or app (Kindle, Kobo, reMarkable, iA Writer, Ghostty, etc.) that does this well.
