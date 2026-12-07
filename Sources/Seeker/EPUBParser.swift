@@ -1,7 +1,8 @@
 import Foundation
 import AppKit
+import PDFKit
 
-// MARK: - EPUB Data Models
+// MARK: - EPUB / PDF Data Models
 
 struct BookBookmark: Identifiable, Codable, Hashable {
     let id: String
@@ -12,11 +13,30 @@ struct BookBookmark: Identifiable, Codable, Hashable {
     let dateCreated: Date
 }
 
+struct BookHighlight: Identifiable, Codable, Hashable {
+    let id: String
+    let chapterIndex: Int
+    let pageIndex: Int
+    let chapterTitle: String
+    let quote: String
+    var note: String
+    let dateCreated: Date
+}
+
+struct BookSearchResult: Identifiable, Hashable {
+    let id: String
+    let chapterIndex: Int
+    let pageIndex: Int
+    let chapterTitle: String
+    let snippet: String
+}
+
 struct BookRecord: Identifiable, Codable, Hashable {
     let id: String
     var title: String
     var author: String
     var epubFileName: String
+    var externalFilePath: String?
     var coverFileName: String?
     var dateAdded: Date
     var lastOpened: Date?
@@ -25,12 +45,14 @@ struct BookRecord: Identifiable, Codable, Hashable {
     var totalChapters: Int
     var scrollFraction: Double
     var bookmarks: [BookBookmark]
+    var highlights: [BookHighlight]
 
     init(
         id: String,
         title: String,
         author: String,
         epubFileName: String,
+        externalFilePath: String? = nil,
         coverFileName: String?,
         dateAdded: Date,
         lastOpened: Date?,
@@ -38,12 +60,14 @@ struct BookRecord: Identifiable, Codable, Hashable {
         currentPageIndex: Int = 0,
         totalChapters: Int,
         scrollFraction: Double,
-        bookmarks: [BookBookmark] = []
+        bookmarks: [BookBookmark] = [],
+        highlights: [BookHighlight] = []
     ) {
         self.id = id
         self.title = title
         self.author = author
         self.epubFileName = epubFileName
+        self.externalFilePath = externalFilePath
         self.coverFileName = coverFileName
         self.dateAdded = dateAdded
         self.lastOpened = lastOpened
@@ -52,6 +76,7 @@ struct BookRecord: Identifiable, Codable, Hashable {
         self.totalChapters = totalChapters
         self.scrollFraction = scrollFraction
         self.bookmarks = bookmarks
+        self.highlights = highlights
     }
 
     init(from decoder: Decoder) throws {
@@ -60,6 +85,7 @@ struct BookRecord: Identifiable, Codable, Hashable {
         title = try c.decode(String.self, forKey: .title)
         author = try c.decode(String.self, forKey: .author)
         epubFileName = try c.decode(String.self, forKey: .epubFileName)
+        externalFilePath = try c.decodeIfPresent(String.self, forKey: .externalFilePath)
         coverFileName = try c.decodeIfPresent(String.self, forKey: .coverFileName)
         dateAdded = try c.decode(Date.self, forKey: .dateAdded)
         lastOpened = try c.decodeIfPresent(Date.self, forKey: .lastOpened)
@@ -68,6 +94,7 @@ struct BookRecord: Identifiable, Codable, Hashable {
         totalChapters = try c.decodeIfPresent(Int.self, forKey: .totalChapters) ?? 1
         scrollFraction = try c.decodeIfPresent(Double.self, forKey: .scrollFraction) ?? 0.0
         bookmarks = try c.decodeIfPresent([BookBookmark].self, forKey: .bookmarks) ?? []
+        highlights = try c.decodeIfPresent([BookHighlight].self, forKey: .highlights) ?? []
     }
 
     var progressPercent: Int {
@@ -573,5 +600,85 @@ private extension String {
     var nonEmpty: String? {
         let t = trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? nil : t
+    }
+}
+
+// MARK: - Native PDF Book Parser (PDFKit)
+
+enum PDFBookParser {
+    static func parse(pdfURL: URL) throws -> ParsedEPUB {
+        guard let doc = PDFDocument(url: pdfURL) else {
+            throw NSError(domain: "SeekerPDF", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unable to open PDF file"])
+        }
+
+        let attrs = doc.documentAttributes ?? [:]
+        let rawTitle = (attrs[PDFDocumentAttribute.titleAttribute] as? String)?.nonEmpty
+        let title = rawTitle ?? pdfURL.deletingPathExtension().lastPathComponent
+        let author = (attrs[PDFDocumentAttribute.authorAttribute] as? String)?.nonEmpty ?? "PDF Document"
+
+        // Render first page as a crisp e-ink book cover thumbnail
+        var coverData: Data? = nil
+        if let firstPage = doc.page(at: 0) {
+            let thumb = firstPage.thumbnail(of: NSSize(width: 420, height: 600), for: .cropBox)
+            if let tiff = thumb.tiffRepresentation,
+               let rep = NSBitmapImageRep(data: tiff) {
+                coverData = rep.representation(using: .png, properties: [:])
+            }
+        }
+
+        // Group PDF pages into readable chapters (10 pages per section or per outline item if small)
+        let pageCount = doc.pageCount
+        let groupSize = pageCount <= 20 ? 1 : 8
+        var chapters: [EPUBChapter] = []
+
+        var p = 0
+        var chIdx = 0
+        while p < pageCount {
+            let end = min(p + groupSize, pageCount)
+            var blocks: [EPUBBlock] = []
+            for pageIdx in p..<end {
+                guard let page = doc.page(at: pageIdx),
+                      let raw = page.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !raw.isEmpty else { continue }
+
+                if groupSize > 1 {
+                    blocks.append(.heading(id: "pdf-\(pageIdx)-h", level: 3, text: "Page \(pageIdx + 1)"))
+                }
+                let paragraphs = raw.components(separatedBy: "\n\n")
+                for (pi, para) in paragraphs.enumerated() {
+                    let cleaned = para
+                        .replacingOccurrences(of: "\n", with: " ")
+                        .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !cleaned.isEmpty {
+                        blocks.append(.paragraph(id: "pdf-\(pageIdx)-\(pi)", text: cleaned))
+                    }
+                }
+            }
+            if !blocks.isEmpty {
+                let chTitle = groupSize == 1 ? "Page \(p + 1)" : "Pages \(p + 1)–\(end)"
+                chapters.append(EPUBChapter(
+                    id: "pdf-ch-\(chIdx)",
+                    index: chIdx,
+                    title: chTitle,
+                    href: "",
+                    blocks: blocks
+                ))
+                chIdx += 1
+            }
+            p = end
+        }
+
+        if chapters.isEmpty {
+            chapters = [EPUBChapter(
+                id: "pdf-empty",
+                index: 0,
+                title: title,
+                href: "",
+                blocks: [.paragraph(id: "pdf-empty-p", text: "This PDF appears to contain scanned images without embedded selectable text.")]
+            )]
+        }
+
+        return ParsedEPUB(title: title, author: author, coverImageData: coverData, chapters: chapters)
     }
 }

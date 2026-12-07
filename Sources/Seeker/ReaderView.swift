@@ -303,16 +303,42 @@ struct ReaderView: View {
                 .textSelection(.enabled)
 
         case .paragraph(_, let text):
+            let highlighted = store.isTextHighlighted(text)
             Text(text)
                 .font(store.font.swiftUIFont(size: store.fontSize))
                 .foregroundStyle(store.theme.ink)
                 .lineSpacing(store.fontSize * (store.lineSpacing - 1.0))
+                .padding(.horizontal, highlighted ? 10 : 0)
+                .padding(.vertical, highlighted ? 6 : 0)
+                .background(
+                    highlighted
+                        ? RoundedRectangle(cornerRadius: 5).fill(store.theme.accent.opacity(0.15))
+                        : nil
+                )
+                .overlay(alignment: .leading) {
+                    if highlighted {
+                        Rectangle()
+                            .fill(store.theme.accent)
+                            .frame(width: 2.5)
+                    }
+                }
                 .textSelection(.enabled)
+                .contextMenu {
+                    Button(highlighted ? "Remove Highlight" : "Highlight Passage") {
+                        store.toggleHighlight(for: text)
+                    }
+                    Button("Copy Passage") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(text, forType: .string)
+                        store.flashStatus("Copied passage")
+                    }
+                }
 
         case .quote(_, let text):
+            let highlighted = store.isTextHighlighted(text)
             HStack(alignment: .top, spacing: 14) {
                 Rectangle()
-                    .fill(store.theme.border)
+                    .fill(highlighted ? store.theme.accent : store.theme.border)
                     .frame(width: 2.5)
                 Text(text)
                     .font(store.font.swiftUIFont(size: store.fontSize).italic())
@@ -320,7 +346,23 @@ struct ReaderView: View {
                     .lineSpacing(store.fontSize * (store.lineSpacing - 1.0))
                     .textSelection(.enabled)
             }
+            .padding(.horizontal, highlighted ? 8 : 0)
             .padding(.vertical, 6)
+            .background(
+                highlighted
+                    ? RoundedRectangle(cornerRadius: 5).fill(store.theme.accent.opacity(0.15))
+                    : nil
+            )
+            .contextMenu {
+                Button(highlighted ? "Remove Highlight" : "Highlight Quote") {
+                    store.toggleHighlight(for: text)
+                }
+                Button("Copy Quote") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                    store.flashStatus("Copied quote")
+                }
+            }
 
         case .divider:
             HStack {
@@ -335,11 +377,12 @@ struct ReaderView: View {
     }
 }
 
-// MARK: - Reader Sidebar (TOC + Bookmarks + Reader Typography & E-Ink Settings)
+// MARK: - Reader Sidebar (TOC + Bookmarks/Highlights + Search + Reader Typography & E-Ink Settings)
 
 private enum ReaderSidebarSection: String, CaseIterable {
-    case contents = "Contents"
-    case bookmarks = "Bookmarks"
+    case contents = "TOC"
+    case marks = "Notes"
+    case search = "Search"
 }
 
 struct ReaderSidebarView: View {
@@ -486,10 +529,11 @@ struct ReaderSidebarView: View {
 
             Rectangle().fill(store.theme.border).frame(height: 1)
 
-            // Contents / Bookmarks Switcher
+            // Contents / Notes (Bookmarks & Highlights) / Search Switcher
             Picker("", selection: $section) {
-                Text("Contents").tag(ReaderSidebarSection.contents)
-                Text("Bookmarks (\(store.activeBook?.bookmarks.count ?? 0))").tag(ReaderSidebarSection.bookmarks)
+                Text("TOC").tag(ReaderSidebarSection.contents)
+                Text("Notes (\((store.activeBook?.bookmarks.count ?? 0) + (store.activeBook?.highlights.count ?? 0)))").tag(ReaderSidebarSection.marks)
+                Text("Search").tag(ReaderSidebarSection.search)
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 12)
@@ -497,7 +541,7 @@ struct ReaderSidebarView: View {
             .padding(.bottom, 6)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     if section == .contents {
                         ForEach(store.activeChapters) { ch in
                             let isCurrent = ch.index == store.currentChapterIndex
@@ -516,15 +560,84 @@ struct ReaderSidebarView: View {
                             }
                             .buttonStyle(.plain)
                         }
-                    } else {
+                    } else if section == .marks {
                         let bookmarks = store.activeBook?.bookmarks ?? []
-                        if bookmarks.isEmpty {
-                            Text("No bookmarks yet.\nPress ⌘D or click the bookmark icon on any page.")
+                        let highlights = store.activeBook?.highlights ?? []
+
+                        // Export reading notes to Markdown
+                        Button {
+                            store.exportReadingNotesToMarkdown()
+                        } label: {
+                            Label("Export Notes to Markdown", systemImage: "square.and.arrow.up")
+                                .font(.caption.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                                .background(store.theme.accent)
+                                .foregroundStyle(store.theme.accentForeground)
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 4)
+                        .padding(.bottom, 6)
+
+                        if highlights.isEmpty && bookmarks.isEmpty {
+                            Text("Right-click any passage to highlight, or press ⌘D to bookmark a page.")
                                 .font(.caption2)
                                 .foregroundStyle(store.theme.inkMuted)
                                 .padding(.horizontal, 8)
-                                .padding(.vertical, 12)
-                        } else {
+                                .padding(.vertical, 10)
+                        }
+
+                        if !highlights.isEmpty {
+                            Text("HIGHLIGHTS (\(highlights.count))")
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(store.theme.inkMuted)
+                                .padding(.horizontal, 6)
+                                .padding(.top, 4)
+
+                            ForEach(highlights) { hl in
+                                HStack(alignment: .top, spacing: 6) {
+                                    Button {
+                                        store.jumpToHighlight(hl)
+                                    } label: {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("\(hl.chapterTitle) · p.\(hl.pageIndex + 1)")
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(store.theme.accent)
+                                                .lineLimit(1)
+                                            Text("“\(hl.quote)”")
+                                                .font(.caption2)
+                                                .foregroundStyle(store.theme.ink)
+                                                .lineLimit(3)
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    Button {
+                                        store.removeHighlight(hl)
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(store.theme.inkMuted)
+                                            .padding(4)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 7)
+                                .background(store.theme.accent.opacity(0.1))
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                            }
+                        }
+
+                        if !bookmarks.isEmpty {
+                            Text("BOOKMARKS (\(bookmarks.count))")
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(store.theme.inkMuted)
+                                .padding(.horizontal, 6)
+                                .padding(.top, 6)
+
                             ForEach(bookmarks) { bm in
                                 HStack(alignment: .top, spacing: 6) {
                                     Button {
@@ -558,6 +671,60 @@ struct ReaderSidebarView: View {
                                 .padding(.vertical, 7)
                                 .background(store.theme.paper.opacity(0.6))
                                 .clipShape(RoundedRectangle(cornerRadius: 6))
+                            }
+                        }
+                    } else {
+                        // In-Book Full-Text Search
+                        HStack(spacing: 6) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.caption2)
+                                .foregroundStyle(store.theme.inkMuted)
+                            TextField("Search in book…", text: $store.bookSearchQuery)
+                                .textFieldStyle(.plain)
+                                .font(.caption)
+                                .foregroundStyle(store.theme.ink)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(store.theme.paper)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(store.theme.border, lineWidth: 1))
+                        .padding(.horizontal, 4)
+                        .padding(.bottom, 6)
+
+                        let results = store.searchActiveBook()
+                        if store.bookSearchQuery.trimmingCharacters(in: .whitespaces).count < 2 {
+                            Text("Type at least 2 characters to search across all chapters.")
+                                .font(.caption2)
+                                .foregroundStyle(store.theme.inkMuted)
+                                .padding(.horizontal, 8)
+                        } else if results.isEmpty {
+                            Text("No matches found.")
+                                .font(.caption2)
+                                .foregroundStyle(store.theme.inkMuted)
+                                .padding(.horizontal, 8)
+                        } else {
+                            ForEach(results) { res in
+                                Button {
+                                    store.selectChapter(res.chapterIndex, pageIndex: res.pageIndex)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(res.chapterTitle) · p.\(res.pageIndex + 1)")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(store.theme.accent)
+                                            .lineLimit(1)
+                                        Text(res.snippet)
+                                            .font(.caption2)
+                                            .foregroundStyle(store.theme.ink)
+                                            .lineLimit(3)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 6)
+                                    .background(store.theme.paper.opacity(0.65))
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }

@@ -1,26 +1,29 @@
-# Project: Seeker (macOS E-Ink Markdown Writer & EPUB E-Reader)
+# Project: Seeker (macOS E-Ink Writer, EPUB/PDF E-Reader & Virtual Bible)
 
 ## Vision & Aesthetic
-- **Goal:** A calm, native macOS Markdown notebook and EPUB e-reader crafted to look and feel as close to an e-ink display as a laptop screen can get.
+- **Goal:** A calm, native macOS Markdown notebook, EPUB/PDF e-reader, mechanical typewriter, and virtual Schuyler-style study Bible crafted to look and feel as close to an e-ink display as a laptop screen can get.
 - **UI Priority:** Distraction-free blank-page writing and quiet, minimal chrome—no IDE clutter or glossy web-view feel.
 - **Sibling App:** Built alongside [Diver](https://github.com/mumeez/Diver) using the same native SwiftPM + Ghostty-style config philosophy.
 
 ## Tech Stack & Build
-- **Language / Frameworks:** Native Swift 5.9+, SwiftUI + AppKit (`@Observable`, macOS 14+).
+- **Language / Frameworks:** Native Swift 5.9+, SwiftUI + AppKit + PDFKit + AVFoundation (`@Observable`, macOS 14+).
 - **Build & Run:** `swift run` from `~/Projects/Seeker` (or `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk swift run` on standalone macOS 27 Command Line Tools if `SwiftUIMacros` fails).
-- **Bundle `.app`:** `./Scripts/build-app.sh` (outputs `dist/Seeker.app` and release zip).
+- **Bundle `.app`:** `./Scripts/build-app.sh 0.2.0-alpha` (outputs `dist/Seeker.app` and release zip).
 - **Files (`Sources/Seeker/`):**
-  - `SeekerApp.swift` — App entry point, commands, window chrome
-  - `SeekerStore.swift` — App state, notes/library management (`~/Documents/Seeker/`)
+  - `SeekerApp.swift` — App entry point, commands, minimal corner HUD + bottom-center Bible tab
+  - `SeekerStore.swift` — App state, notes/library management, linked e-book folder sync, highlights, Markdown export, in-book search, last-opened book restoration
   - `Config.swift` — Ghostty-style config (`~/.config/seeker/config`) with live reload
   - `Themes.swift` — 6 calibrated e-ink paper/night themes, frontlight warmth, paper grain
-  - `MarkdownEditorView.swift` — Blank-page editor, shortcuts, preview, outline
-  - `LibraryView.swift` — Matte EPUB library grid & drag-and-drop import
-  - `ReaderView.swift` — Focused EPUB reader with TOC & chapter navigation
-  - `EPUBParser.swift` — Native EPUB parsing
-  - `InteractiveBookView.swift` / `WhimsicalScrollView.swift` — Reading surface & scroll physics
+  - `MarkdownEditorView.swift` — Blank-page editor, `-[]` / `-[ ]` / clickable checkboxes, full-content note search, live preview, outline
+  - `TypewriterView.swift` — Mechanical Typewriter Mode (1910s Classic Black & 1980s Retro Cream) with procedural `AVAudioEngine` key clacks, margin bell, carriage return sound, and rolling paper feed
+  - `LibraryView.swift` — Matte EPUB/PDF/TXT library grid, `+` menu (files, folder import, linked e-book folder), Continue Reading, drag-and-drop
+  - `ReaderView.swift` — Focused EPUB/PDF/TXT reader with TOC, Bookmarks, Highlights, Markdown export, and full-text in-book search
+  - `EPUBParser.swift` — Pure Swift EPUB 2/3 parser + native `PDFKit` `PDFBookParser`
+  - `InteractiveBookView.swift` — 3D physical book reading mode
+  - `BibleData.swift` — 66-book canon, 1611 KJV / BSB / NLT on-demand loader with persistent offline cache (`~/Documents/Seeker/BibleCache`), and KJV cross-references & 1611 study footnotes
+  - `BibleView.swift` — Virtual Schuyler leather Bible (5 goatskin bindings, red-under-gold art-gilt edges, 3 satin ribbons, page turns), E-Ink mode toggle, single/double column, verse-by-verse/paragraph, parallel split comparison, and KJV references sidebar
   - `SettingsView.swift` — Typography, e-ink surface, and app icon settings
 
 ## Planned Next Steps
-- Unit tests (`Tests/`) for `EPUBParser` and `Config` parsing.
-- Additional reader annotations/bookmarks and export polish.
+- Unit tests (`Tests/`) for `EPUBParser`, `PDFBookParser`, `BibleStore`, and `Config`.
+- Apple Developer signing & notarization + Homebrew Cask (`brew install --cask seeker`).

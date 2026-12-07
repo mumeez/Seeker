@@ -5,10 +5,11 @@ import AppKit
 struct SeekerApp: App {
     @NSApplicationDelegateAdaptor(SeekerAppDelegate.self) private var appDelegate
     @State private var store = SeekerStore()
+    @State private var bibleStore = BibleStore()
 
     var body: some Scene {
         WindowGroup {
-            SeekerRootView(store: store)
+            SeekerRootView(store: store, bibleStore: bibleStore)
                 .frame(minWidth: 720, minHeight: 500)
                 .preferredColorScheme(store.theme.isDark ? .dark : .light)
         }
@@ -78,6 +79,13 @@ struct SeekerApp: App {
                 }
                 .keyboardShortcut("l", modifiers: .command)
 
+                Button("Open Bible Mode") {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        store.toggleBibleMode()
+                    }
+                }
+                .keyboardShortcut("b", modifiers: [.command, .shift])
+
                 Divider()
 
                 Button("Toggle Bookmark") {
@@ -87,7 +95,7 @@ struct SeekerApp: App {
                 }
                 .keyboardShortcut("d", modifiers: .command)
 
-                Button("Toggle Whimsical Scroll / Book Mode") {
+                Button("Toggle Typewriter / Book Mode") {
                     if store.mode == .editor || store.mode == .reader {
                         withAnimation(.easeInOut(duration: 0.22)) {
                             store.toggleWhimsicalMode()
@@ -115,6 +123,7 @@ final class SeekerAppDelegate: NSObject, NSApplicationDelegate {
 
 struct SeekerRootView: View {
     @Bindable var store: SeekerStore
+    @Bindable var bibleStore: BibleStore
 
     var body: some View {
         ZStack {
@@ -127,6 +136,8 @@ struct SeekerRootView: View {
                     LibraryView(store: store)
                 case .reader:
                     ReaderView(store: store)
+                case .bible:
+                    BibleView(store: store, bible: bibleStore)
                 }
             }
 
@@ -181,56 +192,69 @@ struct SeekerRootView: View {
 
                 Spacer()
 
-                HStack(alignment: .bottom, spacing: 8) {
-                    // Bottom-left persistent Settings Gear (always visible!)
-                    MinimalCornerButton(
-                        systemImage: "gearshape",
-                        isActive: store.showSettings,
+                ZStack(alignment: .bottom) {
+                    // Bottom-Center Bible Mode Tab (Always accessible!)
+                    BibleBottomTab(
+                        isActive: store.mode == .bible,
                         theme: store.theme,
-                        helpText: "Settings (⌘,)"
+                        isDarkSurface: store.mode == .bible && bibleStore.isVirtualBible && !bibleStore.isSplitView
                     ) {
-                        store.showSettings.toggle()
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            store.toggleBibleMode()
+                        }
                     }
 
-                    Spacer()
-
-                    if let status = store.statusMessage {
-                        Text(status)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(store.theme.inkMuted)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(store.theme.surface)
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(store.theme.border, lineWidth: 1))
-                            .transition(.opacity)
-                    }
-
-                    // Bottom-right Whimsical Mode Controls + Toggle Button (Scroll in Editor, Physical Book in Reader)
-                    if store.mode == .editor || store.mode == .reader {
-                        if store.isWhimsicalMode {
-                            MinimalCornerButton(
-                                systemImage: "slider.horizontal.3",
-                                isActive: store.showWhimsicalControls,
-                                theme: store.theme,
-                                helpText: store.mode == .editor ? "Scroll Controls" : "Book Controls"
-                            ) {
-                                withAnimation(.easeInOut(duration: 0.16)) {
-                                    store.showWhimsicalControls.toggle()
-                                }
-                            }
+                    HStack(alignment: .bottom, spacing: 8) {
+                        // Bottom-left persistent Settings Gear (always visible!)
+                        MinimalCornerButton(
+                            systemImage: "gearshape",
+                            isActive: store.showSettings,
+                            theme: store.theme,
+                            helpText: "Settings (⌘,)"
+                        ) {
+                            store.showSettings.toggle()
                         }
 
-                        MinimalCornerButton(
-                            systemImage: store.mode == .editor ? "scroll" : "book.pages",
-                            isActive: store.isWhimsicalMode,
-                            theme: store.theme,
-                            helpText: store.mode == .editor
-                                ? (store.isWhimsicalMode ? "Exit Parchment Scroll Mode (⌘⇧W)" : "Parchment Scroll Mode (⌘⇧W)")
-                                : (store.isWhimsicalMode ? "Exit Physical Book Mode (⌘⇧W)" : "Interactive Book Mode (⌘⇧W)")
-                        ) {
-                            withAnimation(.easeInOut(duration: 0.22)) {
-                                store.toggleWhimsicalMode()
+                        if let status = store.statusMessage {
+                            Text(status)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(store.theme.inkMuted)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(store.theme.surface)
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(store.theme.border, lineWidth: 1))
+                                .transition(.opacity)
+                        }
+
+                        Spacer()
+
+                        // Bottom-right Mode Controls + Toggle Button (Mechanical Typewriter in Editor, Physical Book in Reader)
+                        if store.mode == .editor || store.mode == .reader {
+                            if store.isWhimsicalMode {
+                                MinimalCornerButton(
+                                    systemImage: "slider.horizontal.3",
+                                    isActive: store.showWhimsicalControls,
+                                    theme: store.theme,
+                                    helpText: store.mode == .editor ? "Typewriter Controls" : "Book Controls"
+                                ) {
+                                    withAnimation(.easeInOut(duration: 0.16)) {
+                                        store.showWhimsicalControls.toggle()
+                                    }
+                                }
+                            }
+
+                            MinimalCornerButton(
+                                systemImage: store.mode == .editor ? "keyboard" : "book.pages",
+                                isActive: store.isWhimsicalMode,
+                                theme: store.theme,
+                                helpText: store.mode == .editor
+                                    ? (store.isWhimsicalMode ? "Exit Mechanical Typewriter Mode (⌘⇧W)" : "Mechanical Typewriter Mode (⌘⇧W)")
+                                    : (store.isWhimsicalMode ? "Exit Physical Book Mode (⌘⇧W)" : "Interactive Book Mode (⌘⇧W)")
+                            ) {
+                                withAnimation(.easeInOut(duration: 0.22)) {
+                                    store.toggleWhimsicalMode()
+                                }
                             }
                         }
                     }
@@ -254,6 +278,56 @@ struct SeekerRootView: View {
             }
         }
         .background(WindowStyleConfigurator(theme: store.theme))
+    }
+}
+
+// MARK: - Bottom-Center Bible Mode Tab
+
+private struct BibleBottomTab: View {
+    let isActive: Bool
+    let theme: SeekerTheme
+    let isDarkSurface: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: isActive ? "book.closed.fill" : "book.closed")
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text("Bible")
+                    .font(.system(size: 11.5, weight: .semibold, design: .serif))
+                    .tracking(0.6)
+            }
+            .foregroundStyle(
+                isActive
+                    ? (isDarkSurface ? Color(hex: "#E5C168") : theme.accentForeground)
+                    : (isDarkSurface ? Color(hex: "#E8DFCE").opacity(0.85) : (isHovered ? theme.ink : theme.inkMuted))
+            )
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(
+                Capsule()
+                    .fill(
+                        isActive
+                            ? (isDarkSurface ? Color.black.opacity(0.55) : theme.accent)
+                            : (isHovered ? theme.surface : theme.surface.opacity(0.72))
+                    )
+            )
+            .overlay(
+                Capsule()
+                    .stroke(
+                        isActive
+                            ? (isDarkSurface ? Color(hex: "#E5C168").opacity(0.65) : theme.accent)
+                            : theme.border.opacity(isHovered ? 0.95 : 0.65),
+                        lineWidth: 1
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(isActive ? "Exit Bible Mode (⌘⇧B)" : "Open Bible Mode (⌘⇧B)")
     }
 }
 

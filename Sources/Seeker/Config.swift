@@ -11,6 +11,10 @@ struct SeekerConfig {
     var paperGrain: Double = 0.45
     var notesFolder: String = "~/Documents/Seeker/Notes"
     var libraryFolder: String = "~/Documents/Seeker/Library"
+    var linkedBooksFolder: String = ""
+    var lastOpenedBookID: String = ""
+    var typewriterModel: String = "classic1910s"
+    var typewriterSoundEnabled: Bool = true
     var autoSave: Bool = true
     var readerPagedMode: Bool = false
 
@@ -52,6 +56,14 @@ struct SeekerConfig {
                 if !val.isEmpty { cfg.notesFolder = val }
             case "library-folder":
                 if !val.isEmpty { cfg.libraryFolder = val }
+            case "linked-books-folder":
+                cfg.linkedBooksFolder = val
+            case "last-opened-book":
+                cfg.lastOpenedBookID = val
+            case "typewriter-model":
+                if !val.isEmpty { cfg.typewriterModel = val }
+            case "typewriter-sound":
+                cfg.typewriterSoundEnabled = parseBool(val, default: true)
             case "auto-save":
                 cfg.autoSave = parseBool(val, default: true)
             case "reader-paged":
@@ -81,6 +93,10 @@ struct SeekerConfig {
             "paper-grain = \(String(format: "%.2f", paperGrain))",
             "notes-folder = \(notesFolder)",
             "library-folder = \(libraryFolder)",
+            "linked-books-folder = \(linkedBooksFolder)",
+            "last-opened-book = \(lastOpenedBookID)",
+            "typewriter-model = \(typewriterModel)",
+            "typewriter-sound = \(typewriterSoundEnabled)",
             "auto-save = \(autoSave)",
             "reader-paged = \(readerPagedMode)"
         ]

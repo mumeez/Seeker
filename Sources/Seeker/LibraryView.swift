@@ -21,12 +21,49 @@ struct LibraryView: View {
                         Text("Library")
                             .font(store.font.swiftUIFont(size: 26, weight: .bold))
                             .foregroundStyle(store.theme.ink)
-                        Text("\(store.books.count) \(store.books.count == 1 ? "book" : "books")")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(store.theme.inkMuted)
+                        HStack(spacing: 8) {
+                            Text("\(store.books.count) \(store.books.count == 1 ? "book" : "books")")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(store.theme.inkMuted)
+                            if !store.linkedBooksFolderPath.isEmpty {
+                                let folderName = URL(fileURLWithPath: store.linkedBooksFolderPath).lastPathComponent
+                                Button {
+                                    store.rescanLinkedBooksFolder(silent: false)
+                                } label: {
+                                    Label("Linked: \(folderName)", systemImage: "arrow.triangle.2.circlepath")
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(store.theme.accent)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Click to rescan \(store.linkedBooksFolderPath)")
+                            }
+                        }
                     }
 
                     Spacer()
+
+                    if let recent = store.lastOpenedBook {
+                        Button {
+                            store.openBook(recent)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "book.fill")
+                                    .font(.caption2)
+                                Text("Continue: \(recent.title)")
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                                    .frame(maxWidth: 150)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(store.theme.surface)
+                            .foregroundStyle(store.theme.ink)
+                            .clipShape(RoundedRectangle(cornerRadius: 7))
+                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(store.theme.border, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Resume \(recent.title) (\(recent.progressPercent)%)")
+                    }
 
                     if !store.books.isEmpty {
                         HStack(spacing: 6) {
@@ -37,7 +74,7 @@ struct LibraryView: View {
                                 .textFieldStyle(.plain)
                                 .font(.callout)
                                 .foregroundStyle(store.theme.ink)
-                                .frame(width: 170)
+                                .frame(width: 155)
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
@@ -46,18 +83,55 @@ struct LibraryView: View {
                         .overlay(RoundedRectangle(cornerRadius: 7).stroke(store.theme.border, lineWidth: 1))
                     }
 
-                    Button {
-                        store.promptAddBooks()
+                    Menu {
+                        Button {
+                            store.promptAddBooks()
+                        } label: {
+                            Label("Add Book Files or Folder…", systemImage: "doc.badge.plus")
+                        }
+
+                        Button {
+                            store.promptImportBooksFolder()
+                        } label: {
+                            Label("Import Folder of Books…", systemImage: "folder.badge.plus")
+                        }
+
+                        Divider()
+
+                        Button {
+                            store.promptLinkBooksFolder()
+                        } label: {
+                            Label(
+                                store.linkedBooksFolderPath.isEmpty ? "Link E-Book Folder…" : "Change Linked E-Book Folder…",
+                                systemImage: "link.badge.plus"
+                            )
+                        }
+
+                        if !store.linkedBooksFolderPath.isEmpty {
+                            Button {
+                                store.rescanLinkedBooksFolder(silent: false)
+                            } label: {
+                                Label("Rescan Linked Folder", systemImage: "arrow.clockwise")
+                            }
+
+                            Button(role: .destructive) {
+                                store.unlinkBooksFolder()
+                            } label: {
+                                Label("Unlink E-Book Folder", systemImage: "link.badge.minus")
+                            }
+                        }
                     } label: {
-                        Label("Add Books", systemImage: "plus")
-                            .font(.callout.weight(.semibold))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
+                        Image(systemName: "plus")
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(width: 32, height: 32)
                             .background(store.theme.accent)
                             .foregroundStyle(store.theme.accentForeground)
                             .clipShape(RoundedRectangle(cornerRadius: 7))
                     }
-                    .buttonStyle(.plain)
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Add Books or Link E-Book Folder")
                 }
                 .padding(.top, 56)
                 .padding(.horizontal, 44)
@@ -82,7 +156,7 @@ struct LibraryView: View {
                                     .contextMenu {
                                         Button("Read") { store.openBook(book) }
                                         Button("Reveal File in Finder") {
-                                            let url = store.libraryDirectoryURL.appendingPathComponent(book.epubFileName)
+                                            let url = store.resolvedBookURL(for: book)
                                             NSWorkspace.shared.activateFileViewerSelecting([url])
                                         }
                                         Divider()
@@ -108,7 +182,7 @@ struct LibraryView: View {
                         VStack(spacing: 8) {
                             Image(systemName: "book.closed")
                                 .font(.system(size: 32, weight: .light))
-                            Text("Drop EPUB files to add to Seeker")
+                            Text("Drop EPUB, PDF, TXT files or a folder of books")
                                 .font(store.font.swiftUIFont(size: 18, weight: .semibold))
                         }
                         .foregroundStyle(store.theme.ink)
@@ -133,24 +207,40 @@ struct LibraryView: View {
                 .foregroundStyle(store.theme.ink)
 
             Text(store.books.isEmpty
-                 ? "Add EPUB files or drag them anywhere onto this page."
+                 ? "Add EPUB, PDF, or text files, link your e-book folder, or drag books onto this page."
                  : "Try a different title or author.")
                 .font(.callout)
                 .foregroundStyle(store.theme.inkMuted)
 
             if store.books.isEmpty {
-                Button {
-                    store.promptAddBooks()
-                } label: {
-                    Label("Add EPUB Files", systemImage: "plus")
-                        .font(.callout.weight(.semibold))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(store.theme.accent)
-                        .foregroundStyle(store.theme.accentForeground)
-                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                HStack(spacing: 10) {
+                    Button {
+                        store.promptAddBooks()
+                    } label: {
+                        Label("Add Files / Folder", systemImage: "plus")
+                            .font(.callout.weight(.semibold))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(store.theme.accent)
+                            .foregroundStyle(store.theme.accentForeground)
+                            .clipShape(RoundedRectangle(cornerRadius: 7))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        store.promptLinkBooksFolder()
+                    } label: {
+                        Label("Link E-Book Folder", systemImage: "folder.badge.plus")
+                            .font(.callout.weight(.medium))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(store.theme.surface)
+                            .foregroundStyle(store.theme.ink)
+                            .clipShape(RoundedRectangle(cornerRadius: 7))
+                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(store.theme.border, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
                 .padding(.top, 6)
             }
             Spacer()

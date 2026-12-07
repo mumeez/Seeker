@@ -22,7 +22,7 @@ struct MarkdownEditorView: View {
                     store.theme.paper.ignoresSafeArea()
                     MarkdownPreviewCanvas(store: store)
                 } else if store.isWhimsicalMode {
-                    WhimsicalScrollView(store: store)
+                    TypewriterView(store: store)
                 } else {
                     store.theme.paper.ignoresSafeArea()
                     GeometryReader { geo in
@@ -443,35 +443,108 @@ struct MarkdownPreviewCanvas: View {
 // MARK: - Smart E-Ink NSTextView Subclass (Plain Paste, Smart Lists, Cmd+B / Cmd+I)
 
 final class SeekerNSTextView: NSTextView {
+    /// Optional hook used by Mechanical Typewriter mode: (keyLabel, isCarriageReturn)
+    var onTypewriterKey: ((String, Bool) -> Void)?
+
     override func paste(_ sender: Any?) {
         pasteAsPlainText(sender)
     }
 
+    override func mouseDown(with event: NSEvent) {
+        // Click directly on "- [ ]" or "- [x]" to toggle the checkbox!
+        let point = convert(event.locationInWindow, from: nil)
+        let charIndex = characterIndexForInsertion(at: point)
+        let ns = self.string as NSString
+        if charIndex < ns.length {
+            let lineRange = ns.lineRange(for: NSRange(location: charIndex, length: 0))
+            let line = ns.substring(with: lineRange)
+            let localOffset = charIndex - lineRange.location
+            if let r = line.range(of: "- [ ]") {
+                let nr = NSRange(r, in: line)
+                if localOffset >= nr.location && localOffset <= NSMaxRange(nr) {
+                    let target = NSRange(location: lineRange.location + nr.location, length: nr.length)
+                    if shouldChangeText(in: target, replacementString: "- [x]") {
+                        replaceCharacters(in: target, with: "- [x]")
+                        didChangeText()
+                        return
+                    }
+                }
+            } else if let r = line.range(of: "- [x]") ?? line.range(of: "- [X]") {
+                let nr = NSRange(r, in: line)
+                if localOffset >= nr.location && localOffset <= NSMaxRange(nr) {
+                    let target = NSRange(location: lineRange.location + nr.location, length: nr.length)
+                    if shouldChangeText(in: target, replacementString: "- [ ]") {
+                        replaceCharacters(in: target, with: "- [ ]")
+                        didChangeText()
+                        return
+                    }
+                }
+            }
+        }
+        super.mouseDown(with: event)
+    }
+
     override func insertText(_ insertString: Any, replacementRange: NSRange) {
         let str: String? = (insertString as? String) ?? (insertString as? NSAttributedString)?.string
-        // Live auto-bullet: typing space after leading "-", "*", or "+" converts it to a crisp "• " bullet
-        if str == " " {
-            let sel = selectedRange()
-            if sel.length == 0 {
-                let ns = self.string as NSString
-                let lineRange = ns.lineRange(for: NSRange(location: sel.location, length: 0))
-                let prefixLen = sel.location - lineRange.location
-                if prefixLen > 0 {
-                    let beforeCursor = ns.substring(with: NSRange(location: lineRange.location, length: prefixLen))
-                    if let m = matchFirst(#"^(\s*)([-*+])$"#, in: beforeCursor) {
-                        let indent = m[1]
-                        let markerRange = NSRange(location: lineRange.location + indent.count, length: 1)
-                        if shouldChangeText(in: markerRange, replacementString: "• ") {
-                            replaceCharacters(in: markerRange, with: "• ")
-                            didChangeText()
-                            setSelectedRange(NSRange(location: markerRange.location + 2, length: 0))
-                            return
-                        }
+        if let str, !str.isEmpty {
+            onTypewriterKey?(str, false)
+        }
+
+        let sel = selectedRange()
+        if sel.length == 0 {
+            let ns = self.string as NSString
+            let lineRange = ns.lineRange(for: NSRange(location: sel.location, length: 0))
+            let prefixLen = sel.location - lineRange.location
+            let beforeCursor = prefixLen > 0
+                ? ns.substring(with: NSRange(location: lineRange.location, length: prefixLen))
+                : ""
+
+            // Instant checkbox expansion: typing "]" after "-[", "-[ ", "• [", "• [ ", or "[" at start of line
+            if str == "]" {
+                if let m = matchFirst(#"^(\s*)(?:[-*+•]\s*\[|\[)\s?$"#, in: beforeCursor) {
+                    let indent = m[1]
+                    let replaceRange = NSRange(location: lineRange.location + indent.count, length: prefixLen - indent.count)
+                    if shouldChangeText(in: replaceRange, replacementString: "- [ ] ") {
+                        replaceCharacters(in: replaceRange, with: "- [ ] ")
+                        didChangeText()
+                        setSelectedRange(NSRange(location: replaceRange.location + 6, length: 0))
+                        return
+                    }
+                }
+            }
+
+            // Space-triggered expansions
+            if str == " ", prefixLen > 0 {
+                // Convert "-[]", "-[ ]", "[]", "• []", "• [ ]" + space -> "- [ ] "
+                if let m = matchFirst(#"^(\s*)(?:[-*+•]\s*|\b)\[\s?\]$"#, in: beforeCursor) {
+                    let indent = m[1]
+                    let replaceRange = NSRange(location: lineRange.location + indent.count, length: prefixLen - indent.count)
+                    if shouldChangeText(in: replaceRange, replacementString: "- [ ] ") {
+                        replaceCharacters(in: replaceRange, with: "- [ ] ")
+                        didChangeText()
+                        setSelectedRange(NSRange(location: replaceRange.location + 6, length: 0))
+                        return
+                    }
+                }
+                // Live auto-bullet: typing space after leading "-", "*", or "+" converts it to a crisp "• " bullet
+                if let m = matchFirst(#"^(\s*)([-*+])$"#, in: beforeCursor) {
+                    let indent = m[1]
+                    let markerRange = NSRange(location: lineRange.location + indent.count, length: 1)
+                    if shouldChangeText(in: markerRange, replacementString: "• ") {
+                        replaceCharacters(in: markerRange, with: "• ")
+                        didChangeText()
+                        setSelectedRange(NSRange(location: markerRange.location + 2, length: 0))
+                        return
                     }
                 }
             }
         }
         super.insertText(insertString, replacementRange: replacementRange)
+    }
+
+    override func deleteBackward(_ sender: Any?) {
+        onTypewriterKey?("⌫", false)
+        super.deleteBackward(sender)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -574,6 +647,7 @@ final class SeekerNSTextView: NSTextView {
     }
 
     override func insertNewline(_ sender: Any?) {
+        onTypewriterKey?("↩", true)
         let ns = string as NSString
         let sel = selectedRange()
         guard sel.length == 0 else {

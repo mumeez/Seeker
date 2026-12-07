@@ -7,98 +7,75 @@ enum SeekerMode: String, Equatable {
     case editor
     case library
     case reader
+    case bible
 }
 
-// MARK: - Whimsical Scroll & Interactive Book Enums
+// MARK: - Mechanical Typewriter & Interactive Book Enums
 
-enum ScrollPaperStyle: String, CaseIterable, Identifiable {
-    case agedParchment = "Aged Parchment"
-    case ivoryVellum = "Ivory Vellum"
-    case botanicalSage = "Botanical Sage"
-    case twilightScroll = "Twilight Ink"
+enum TypewriterModel: String, CaseIterable, Identifiable {
+    case classic1910s = "classic1910s"
+    case retro1980s = "retro1980s"
 
     var id: String { rawValue }
 
-    var paperColor: Color {
+    var displayName: String {
         switch self {
-        case .agedParchment: return Color(hex: "#EADBC0")
-        case .ivoryVellum: return Color(hex: "#F2EBD9")
-        case .botanicalSage: return Color(hex: "#DFE3D5")
-        case .twilightScroll: return Color(hex: "#211E1B")
+        case .classic1910s: return "1910s Classic Black"
+        case .retro1980s: return "1980s Retro Cream"
         }
     }
 
-    var edgeTint: Color {
+    var badgeText: String {
         switch self {
-        case .agedParchment: return Color(hex: "#B59260")
-        case .ivoryVellum: return Color(hex: "#C9B99B")
-        case .botanicalSage: return Color(hex: "#8E997F")
-        case .twilightScroll: return Color(hex: "#0D0B09")
+        case .classic1910s: return "SEEKER  NO. 5  ·  1914"
+        case .retro1980s: return "SEEKER  WRITER  84"
         }
     }
 
     var deskColor: Color {
         switch self {
-        case .agedParchment: return Color(hex: "#2A221B")
-        case .ivoryVellum: return Color(hex: "#312B24")
-        case .botanicalSage: return Color(hex: "#232922")
-        case .twilightScroll: return Color(hex: "#12100E")
+        case .classic1910s: return Color(hex: "#261E18")
+        case .retro1980s: return Color(hex: "#2B2D30")
+        }
+    }
+
+    var paperColor: Color {
+        switch self {
+        case .classic1910s: return Color(hex: "#F3EBD8")
+        case .retro1980s: return Color(hex: "#F7F6F0")
+        }
+    }
+
+    var paperHex: String {
+        switch self {
+        case .classic1910s: return "#F3EBD8"
+        case .retro1980s: return "#F7F6F0"
         }
     }
 
     var inkHex: String {
-        self == .twilightScroll ? "#DDD2BE" : "#261E16"
+        switch self {
+        case .classic1910s: return "#1E1A16"
+        case .retro1980s: return "#1D2024"
+        }
     }
-
-    var isDark: Bool { self == .twilightScroll }
 
     var asSeekerTheme: SeekerTheme {
         SeekerTheme(
-            id: "scroll-\(rawValue)",
-            name: rawValue,
-            subtitle: "Scroll",
-            isDark: isDark,
-            paperHex: self == .agedParchment ? "#EADBC0" : (self == .ivoryVellum ? "#F2EBD9" : (self == .botanicalSage ? "#DFE3D5" : "#211E1B")),
-            surfaceHex: isDark ? "#2A2622" : "#E1D0B0",
-            sidebarHex: isDark ? "#1B1815" : "#D9C7A6",
-            borderHex: isDark ? "#3F372E" : "#BDA580",
+            id: "typewriter-\(rawValue)",
+            name: displayName,
+            subtitle: "Typewriter",
+            isDark: false,
+            paperHex: paperHex,
+            surfaceHex: self == .classic1910s ? "#EAE0CA" : "#ECEBE4",
+            sidebarHex: self == .classic1910s ? "#DFD4BC" : "#E3E1D8",
+            borderHex: self == .classic1910s ? "#C7B899" : "#CCCAC0",
             inkHex: inkHex,
-            inkMutedHex: isDark ? "#9E917E" : "#6B5843",
-            accentHex: isDark ? "#D9A45B" : "#7A451D",
-            selectionHex: isDark ? "#3D3428" : "#D6BE96"
+            inkMutedHex: self == .classic1910s ? "#6A5D4B" : "#5F6368",
+            accentHex: self == .classic1910s ? "#8B5E2A" : "#D95D24",
+            selectionHex: self == .classic1910s ? "#DDD0B4" : "#D8DEE6"
         )
     }
-}
-
-enum ScrollRollerFinish: String, CaseIterable, Identifiable {
-    case walnutBrass = "Walnut & Brass"
-    case oakCopper = "Oak & Copper"
-    case obsidianSilver = "Obsidian & Silver"
-
-    var id: String { rawValue }
-
-    var woodColors: [Color] {
-        switch self {
-        case .walnutBrass: return [Color(hex: "#6B442A"), Color(hex: "#462A18"), Color(hex: "#2B180D")]
-        case .oakCopper: return [Color(hex: "#A87C4F"), Color(hex: "#7D5733"), Color(hex: "#52371E")]
-        case .obsidianSilver: return [Color(hex: "#45474B"), Color(hex: "#2A2B2E"), Color(hex: "#18191B")]
-        }
-    }
-
-    var finialColors: [Color] {
-        switch self {
-        case .walnutBrass: return [Color(hex: "#E6C173"), Color(hex: "#B5893D"), Color(hex: "#7A5820")]
-        case .oakCopper: return [Color(hex: "#E39B74"), Color(hex: "#B56A45"), Color(hex: "#784026")]
-        case .obsidianSilver: return [Color(hex: "#D8DCE2"), Color(hex: "#9DA3AD"), Color(hex: "#606670")]
-        }
-    }
-}
-
-enum ScrollRuling: String, CaseIterable, Identifiable {
-    case blank = "Blank"
-    case lined = "Ruled"
-    case dotted = "Dots"
-    var id: String { rawValue }
 }
 
 enum BookBindingStyle: String, CaseIterable, Identifiable {
@@ -148,6 +125,7 @@ struct NoteItem: Identifiable, Hashable {
     let name: String
     let modified: Date
     let snippet: String
+    let fullContent: String
 
     var id: URL { url }
 }
@@ -168,15 +146,18 @@ final class SeekerStore {
     var showSettings: Bool = false
     var showMarkdownPreview: Bool = false
 
-    // Whimsical Mode (Bottom-Right Button: Parchment Scroll in Editor, 3D Physical Book in Reader)
+    // Whimsical Mode (Bottom-Right Button: Mechanical Typewriter in Editor, 3D Physical Book in Reader)
     var isWhimsicalMode: Bool = false
     var showWhimsicalControls: Bool = false
 
-    // Scroll Mode Controls
-    var scrollPaperStyle: ScrollPaperStyle = .agedParchment
-    var scrollRollerFinish: ScrollRollerFinish = .walnutBrass
-    var scrollRuling: ScrollRuling = .blank
-    var scrollAgeVignette: Double = 0.55
+    // Mechanical Typewriter Controls
+    var typewriterModel: TypewriterModel = .classic1910s
+    var typewriterSoundEnabled: Bool = true
+    var typewriterVolume: Double = 0.75
+    var typewriterLastKey: String = ""
+    var typewriterKeyNonce: Int = 0
+    var typewriterCarriageReturnNonce: Int = 0
+    var typewriterColumnCount: Int = 0
 
     // Physical Book Mode Controls
     var bookBindingStyle: BookBindingStyle = .classicLeather
@@ -200,6 +181,14 @@ final class SeekerStore {
     // Folders
     var notesFolderPath: String = "~/Documents/Seeker/Notes"
     var libraryFolderPath: String = "~/Documents/Seeker/Library"
+    var linkedBooksFolderPath: String = ""
+    var lastOpenedBookID: String = ""
+
+    // In-Book Search
+    var bookSearchQuery: String = ""
+
+    // Remember mode before entering Bible Mode
+    var previousModeBeforeBible: SeekerMode = .editor
 
     // Editor State — starts blank & ready for immediate typing
     var editorText: String = ""
@@ -228,6 +217,9 @@ final class SeekerStore {
         applyConfig(SeekerConfig.load())
         loadNotesList()
         loadLibrary()
+        if !linkedBooksFolderPath.isEmpty {
+            rescanLinkedBooksFolder(silent: true)
+        }
     }
 
     // MARK: - Config Persistence (Ghostty-style ~/.config/seeker/config)
@@ -243,6 +235,10 @@ final class SeekerStore {
         paperGrain = cfg.paperGrain
         notesFolderPath = cfg.notesFolder
         libraryFolderPath = cfg.libraryFolder
+        linkedBooksFolderPath = cfg.linkedBooksFolder
+        lastOpenedBookID = cfg.lastOpenedBookID
+        typewriterModel = TypewriterModel(rawValue: cfg.typewriterModel) ?? .classic1910s
+        typewriterSoundEnabled = cfg.typewriterSoundEnabled
         autoSave = cfg.autoSave
         readerPagedMode = cfg.readerPagedMode
         appIcon.applyToDock()
@@ -260,6 +256,10 @@ final class SeekerStore {
             paperGrain: paperGrain,
             notesFolder: notesFolderPath,
             libraryFolder: libraryFolderPath,
+            linkedBooksFolder: linkedBooksFolderPath,
+            lastOpenedBookID: lastOpenedBookID,
+            typewriterModel: typewriterModel.rawValue,
+            typewriterSoundEnabled: typewriterSoundEnabled,
             autoSave: autoSave,
             readerPagedMode: readerPagedMode
         )
@@ -296,14 +296,40 @@ final class SeekerStore {
     func toggleEditorAndReader() {
         showWhimsicalControls = false
         switch mode {
-        case .editor:
+        case .editor, .bible:
             showEditorSidebar = false
-            mode = (activeBook != nil && !activeChapters.isEmpty) ? .reader : .library
+            if activeBook != nil && !activeChapters.isEmpty {
+                mode = .reader
+            } else if let last = lastOpenedBook {
+                openBook(last)
+            } else {
+                mode = .library
+            }
         case .library, .reader:
             showReaderSidebar = false
             mode = .editor
             editorFocusTrigger += 1
         }
+    }
+
+    func toggleBibleMode() {
+        showWhimsicalControls = false
+        if mode == .bible {
+            mode = previousModeBeforeBible == .bible ? .editor : previousModeBeforeBible
+            if mode == .editor { editorFocusTrigger += 1 }
+        } else {
+            previousModeBeforeBible = mode
+            showEditorSidebar = false
+            showReaderSidebar = false
+            mode = .bible
+        }
+    }
+
+    var lastOpenedBook: BookRecord? {
+        if !lastOpenedBookID.isEmpty, let match = books.first(where: { $0.id == lastOpenedBookID }) {
+            return match
+        }
+        return books.first { $0.lastOpened != nil }
     }
 
     func toggleWhimsicalMode() {
@@ -332,7 +358,9 @@ final class SeekerStore {
         let q = noteSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return notes }
         return notes.filter {
-            $0.name.lowercased().contains(q) || $0.snippet.lowercased().contains(q)
+            $0.name.lowercased().contains(q)
+                || $0.snippet.lowercased().contains(q)
+                || $0.fullContent.lowercased().contains(q)
         }
     }
 
@@ -399,7 +427,8 @@ final class SeekerStore {
                 url: url,
                 name: url.deletingPathExtension().lastPathComponent,
                 modified: mod,
-                snippet: String(snippet.prefix(80))
+                snippet: String(snippet.prefix(80)),
+                fullContent: text
             ))
         }
         notes = items.sorted { $0.modified > $1.modified }
@@ -582,23 +611,116 @@ final class SeekerStore {
         return NSImage(contentsOf: url)
     }
 
+    func resolvedBookURL(for book: BookRecord) -> URL {
+        if let extPath = book.externalFilePath, !extPath.isEmpty {
+            return URL(fileURLWithPath: extPath)
+        }
+        return libraryDirectoryURL.appendingPathComponent(book.epubFileName)
+    }
+
     func promptAddBooks() {
         let panel = NSOpenPanel()
-        var types: [UTType] = []
-        if let epub = UTType(filenameExtension: "epub") { types.append(epub) }
-        types.append(.plainText)
+        var types: [UTType] = [.pdf, .plainText]
+        if let epub = UTType(filenameExtension: "epub") { types.insert(epub, at: 0) }
+        if let md = UTType(filenameExtension: "md") { types.append(md) }
         panel.allowedContentTypes = types
         panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.message = "Select e-books (EPUB, PDF, TXT, MD) or a folder of books"
 
         if panel.runModal() == .OK {
-            importBooks(from: panel.urls)
+            importBooks(from: panel.urls, copyFiles: true)
         }
     }
 
-    func importBooks(from urls: [URL]) {
-        let validURLs = urls.filter { ["epub", "txt", "md"].contains($0.pathExtension.lowercased()) }
-        guard !validURLs.isEmpty else { return }
+    func promptImportBooksFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose a folder to import e-books from"
+
+        if panel.runModal() == .OK, let folder = panel.url {
+            importBooks(from: [folder], copyFiles: true)
+        }
+    }
+
+    func promptLinkBooksFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.message = "Link your e-book folder — Seeker will automatically populate & sync your library"
+
+        if panel.runModal() == .OK, let folder = panel.url {
+            linkedBooksFolderPath = folder.path
+            saveConfig()
+            rescanLinkedBooksFolder(silent: false)
+        }
+    }
+
+    func unlinkBooksFolder() {
+        linkedBooksFolderPath = ""
+        saveConfig()
+        flashStatus("Unlinked e-book folder")
+    }
+
+    func rescanLinkedBooksFolder(silent: Bool = false) {
+        guard !linkedBooksFolderPath.isEmpty else { return }
+        let expanded = (linkedBooksFolderPath as NSString).expandingTildeInPath
+        let folderURL = URL(fileURLWithPath: expanded, isDirectory: true)
+        guard FileManager.default.fileExists(atPath: folderURL.path) else {
+            if !silent { flashStatus("Linked folder not found") }
+            return
+        }
+        importBooks(from: [folderURL], copyFiles: false, silentIfNoNew: silent)
+    }
+
+    private static let supportedBookExtensions: Set<String> = ["epub", "pdf", "txt", "md"]
+
+    private func collectBookURLs(from urls: [URL]) -> [URL] {
+        let fm = FileManager.default
+        var results: [URL] = []
+        for url in urls {
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { continue }
+            if isDir.boolValue {
+                if let enumerator = fm.enumerator(
+                    at: url,
+                    includingPropertiesForKeys: [.isRegularFileKey],
+                    options: [.skipsHiddenFiles, .skipsPackageDescendants]
+                ) {
+                    for case let fileURL as URL in enumerator {
+                        if Self.supportedBookExtensions.contains(fileURL.pathExtension.lowercased()) {
+                            results.append(fileURL)
+                        }
+                    }
+                }
+            } else if Self.supportedBookExtensions.contains(url.pathExtension.lowercased()) {
+                results.append(url)
+            }
+        }
+        return results
+    }
+
+    func importBooks(from urls: [URL], copyFiles: Bool = true, silentIfNoNew: Bool = false) {
+        let validURLs = collectBookURLs(from: urls)
+        guard !validURLs.isEmpty else {
+            if !silentIfNoNew { flashStatus("No supported books (EPUB, PDF, TXT, MD) found") }
+            return
+        }
+
+        // Skip already-linked paths to prevent duplicates
+        let existingExternalPaths = Set(books.compactMap(\.externalFilePath))
+        let filteredURLs = copyFiles
+            ? validURLs
+            : validURLs.filter { !existingExternalPaths.contains($0.path) }
+
+        guard !filteredURLs.isEmpty else {
+            if !silentIfNoNew { flashStatus("Library is already up to date") }
+            return
+        }
 
         isImportingBook = true
         let libDir = libraryDirectoryURL
@@ -607,16 +729,26 @@ final class SeekerStore {
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var added: [BookRecord] = []
-            for sourceURL in validURLs {
+            for sourceURL in filteredURLs {
                 let id = UUID().uuidString
                 let ext = sourceURL.pathExtension.lowercased()
                 let destFileName = "\(id).\(ext)"
-                let destURL = libDir.appendingPathComponent(destFileName)
+                let readURL: URL
+                let externalPath: String?
 
                 do {
-                    try FileManager.default.copyItem(at: sourceURL, to: destURL)
+                    if copyFiles {
+                        let destURL = libDir.appendingPathComponent(destFileName)
+                        try FileManager.default.copyItem(at: sourceURL, to: destURL)
+                        readURL = destURL
+                        externalPath = nil
+                    } else {
+                        readURL = sourceURL
+                        externalPath = sourceURL.path
+                    }
+
                     if ext == "epub" {
-                        let parsed = try EPUBParser.parse(epubURL: destURL)
+                        let parsed = try EPUBParser.parse(epubURL: readURL)
                         var coverFileName: String? = nil
                         if let coverData = parsed.coverImageData {
                             let cName = "\(id).img"
@@ -628,6 +760,7 @@ final class SeekerStore {
                             title: parsed.title,
                             author: parsed.author,
                             epubFileName: destFileName,
+                            externalFilePath: externalPath,
                             coverFileName: coverFileName,
                             dateAdded: Date(),
                             lastOpened: nil,
@@ -635,15 +768,41 @@ final class SeekerStore {
                             currentPageIndex: 0,
                             totalChapters: max(1, parsed.chapters.count),
                             scrollFraction: 0.0,
-                            bookmarks: []
+                            bookmarks: [],
+                            highlights: []
+                        ))
+                    } else if ext == "pdf" {
+                        let parsed = try PDFBookParser.parse(pdfURL: readURL)
+                        var coverFileName: String? = nil
+                        if let coverData = parsed.coverImageData {
+                            let cName = "\(id).png"
+                            try? coverData.write(to: coversDir.appendingPathComponent(cName))
+                            coverFileName = cName
+                        }
+                        added.append(BookRecord(
+                            id: id,
+                            title: parsed.title,
+                            author: parsed.author,
+                            epubFileName: destFileName,
+                            externalFilePath: externalPath,
+                            coverFileName: coverFileName,
+                            dateAdded: Date(),
+                            lastOpened: nil,
+                            currentChapterIndex: 0,
+                            currentPageIndex: 0,
+                            totalChapters: max(1, parsed.chapters.count),
+                            scrollFraction: 0.0,
+                            bookmarks: [],
+                            highlights: []
                         ))
                     } else {
                         let title = sourceURL.deletingPathExtension().lastPathComponent
                         added.append(BookRecord(
                             id: id,
                             title: title,
-                            author: "Text Document",
+                            author: ext == "md" ? "Markdown Document" : "Text Document",
                             epubFileName: destFileName,
+                            externalFilePath: externalPath,
                             coverFileName: nil,
                             dateAdded: Date(),
                             lastOpened: nil,
@@ -651,7 +810,8 @@ final class SeekerStore {
                             currentPageIndex: 0,
                             totalChapters: 1,
                             scrollFraction: 0.0,
-                            bookmarks: []
+                            bookmarks: [],
+                            highlights: []
                         ))
                     }
                 } catch {
@@ -665,16 +825,18 @@ final class SeekerStore {
                 if !added.isEmpty {
                     self.books.insert(contentsOf: added, at: 0)
                     self.saveLibraryIndex()
-                    self.flashStatus("Added \(added.count) \(added.count == 1 ? "book" : "books")")
-                } else {
-                    self.flashStatus("Could not import selected file")
+                    if !silentIfNoNew {
+                        self.flashStatus("Added \(added.count) \(added.count == 1 ? "book" : "books")")
+                    }
+                } else if !silentIfNoNew {
+                    self.flashStatus("Could not import selected files")
                 }
             }
         }
     }
 
     func openBook(_ book: BookRecord) {
-        let fileURL = libraryDirectoryURL.appendingPathComponent(book.epubFileName)
+        let fileURL = resolvedBookURL(for: book)
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             flashStatus("Book file missing from library")
             return
@@ -690,10 +852,20 @@ final class SeekerStore {
                 flashStatus("Could not open EPUB: \(error.localizedDescription)")
                 return
             }
+        } else if ext == "pdf" {
+            do {
+                let parsed = try PDFBookParser.parse(pdfURL: fileURL)
+                chapters = parsed.chapters
+            } catch {
+                flashStatus("Could not open PDF: \(error.localizedDescription)")
+                return
+            }
         } else {
             let text = (try? String(contentsOf: fileURL, encoding: .utf8)) ?? ""
-            let paras = text.components(separatedBy: "\n\n").enumerated().map { idx, p in
-                EPUBBlock.paragraph(id: "txt-\(idx)", text: p.trimmingCharacters(in: .whitespacesAndNewlines))
+            let paras = text.components(separatedBy: "\n\n").enumerated().compactMap { idx, p -> EPUBBlock? in
+                let trimmed = p.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { return nil }
+                return EPUBBlock.paragraph(id: "txt-\(idx)", text: trimmed)
             }
             chapters = [EPUBChapter(id: "txt-0", index: 0, title: book.title, href: "", blocks: paras)]
         }
@@ -709,11 +881,15 @@ final class SeekerStore {
             saveLibraryIndex()
         }
 
+        lastOpenedBookID = updated.id
+        saveConfig()
+
         activeBook = updated
         activeChapters = chapters
         currentChapterIndex = safeChapter
         let pages = pagesForChapter(safeChapter)
         currentPageIndex = min(max(book.currentPageIndex, 0), max(0, pages.count - 1))
+        bookSearchQuery = ""
         isBookCoverClosed = isWhimsicalMode
         showReaderSidebar = false
         mode = .reader
@@ -958,8 +1134,11 @@ final class SeekerStore {
     }
 
     func removeBook(_ book: BookRecord) {
-        let epubURL = libraryDirectoryURL.appendingPathComponent(book.epubFileName)
-        try? FileManager.default.removeItem(at: epubURL)
+        // Only delete copied files inside Seeker's library; never delete files inside a user's linked folder!
+        if book.externalFilePath == nil {
+            let epubURL = libraryDirectoryURL.appendingPathComponent(book.epubFileName)
+            try? FileManager.default.removeItem(at: epubURL)
+        }
         if let cover = book.coverFileName {
             try? FileManager.default.removeItem(at: libraryDirectoryURL.appendingPathComponent("Covers/\(cover)"))
         }
@@ -969,8 +1148,169 @@ final class SeekerStore {
             activeChapters = []
             if mode == .reader { mode = .library }
         }
+        if lastOpenedBookID == book.id {
+            lastOpenedBookID = ""
+            saveConfig()
+        }
         saveLibraryIndex()
         flashStatus("Removed \(book.title)")
+    }
+
+    // MARK: - Highlights & Reading-Note Export to Markdown
+
+    func isTextHighlighted(_ text: String) -> Bool {
+        guard let book = activeBook else { return false }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return book.highlights.contains {
+            $0.chapterIndex == currentChapterIndex && $0.quote == trimmed
+        }
+    }
+
+    func toggleHighlight(for text: String, note: String = "") {
+        guard var book = activeBook else { return }
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+
+        if let existingIdx = book.highlights.firstIndex(where: {
+            $0.chapterIndex == currentChapterIndex && $0.quote == clean
+        }) {
+            if note.isEmpty {
+                book.highlights.remove(at: existingIdx)
+                flashStatus("Highlight removed")
+            } else {
+                book.highlights[existingIdx].note = note
+                flashStatus("Highlight note updated")
+            }
+        } else {
+            let hl = BookHighlight(
+                id: UUID().uuidString,
+                chapterIndex: currentChapterIndex,
+                pageIndex: currentPageIndex,
+                chapterTitle: currentChapter?.title ?? "Chapter \(currentChapterIndex + 1)",
+                quote: clean,
+                note: note,
+                dateCreated: Date()
+            )
+            book.highlights.insert(hl, at: 0)
+            flashStatus("Passage highlighted")
+        }
+
+        activeBook = book
+        if let idx = books.firstIndex(where: { $0.id == book.id }) {
+            books[idx] = book
+            saveLibraryIndex()
+        }
+    }
+
+    func removeHighlight(_ highlight: BookHighlight) {
+        guard var book = activeBook else { return }
+        book.highlights.removeAll { $0.id == highlight.id }
+        activeBook = book
+        if let idx = books.firstIndex(where: { $0.id == book.id }) {
+            books[idx] = book
+            saveLibraryIndex()
+        }
+    }
+
+    func jumpToHighlight(_ highlight: BookHighlight) {
+        selectChapter(highlight.chapterIndex, pageIndex: highlight.pageIndex)
+    }
+
+    func exportReadingNotesToMarkdown() {
+        guard let book = activeBook else { return }
+        var md: [String] = [
+            "# Reading Notes — \(book.title)",
+            "",
+            "- **Author:** \(book.author)",
+            "- **Progress:** \(book.progressPercent)% (Chapter \(book.currentChapterIndex + 1) of \(book.totalChapters))",
+            "- **Exported:** \(DateFormatter.localizedString(from: Date(), dateStyle: .medium, timeStyle: .short))",
+            ""
+        ]
+
+        if !book.highlights.isEmpty {
+            md.append("## Highlights")
+            md.append("")
+            for hl in book.highlights.reversed() {
+                md.append("### \(hl.chapterTitle) (p. \(hl.pageIndex + 1))")
+                md.append("> \(hl.quote)")
+                if !hl.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    md.append("")
+                    md.append("**Note:** \(hl.note)")
+                }
+                md.append("")
+            }
+        }
+
+        if !book.bookmarks.isEmpty {
+            md.append("## Bookmarks")
+            md.append("")
+            for bm in book.bookmarks.reversed() {
+                md.append("- **\(bm.chapterTitle) · p. \(bm.pageIndex + 1):** \(bm.snippet)")
+            }
+            md.append("")
+        }
+
+        if book.highlights.isEmpty && book.bookmarks.isEmpty {
+            md.append("_No highlights or bookmarks recorded yet._")
+            md.append("")
+        }
+
+        let content = md.joined(separator: "\n")
+        let baseName = sanitizeFilename("\(book.title) — Reading Notes")
+        let target = notesDirectoryURL.appendingPathComponent("\(baseName).md")
+
+        do {
+            try content.write(to: target, atomically: true, encoding: .utf8)
+            activeNoteURL = target
+            editorText = content
+            hasUnsavedChanges = false
+            loadNotesList()
+            showReaderSidebar = false
+            mode = .editor
+            editorFocusTrigger += 1
+            flashStatus("Exported reading notes to \(target.lastPathComponent)")
+        } catch {
+            flashStatus("Export failed: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Search Within Active Book
+
+    func searchActiveBook() -> [BookSearchResult] {
+        let q = bookSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard q.count >= 2 else { return [] }
+
+        var results: [BookSearchResult] = []
+        for (chIdx, ch) in activeChapters.enumerated() {
+            let pages = pagesForChapter(chIdx)
+            for page in pages {
+                for block in page.blocks {
+                    let text: String
+                    switch block {
+                    case .heading(_, _, let t), .paragraph(_, let t), .quote(_, let t):
+                        text = t
+                    case .divider:
+                        continue
+                    }
+                    if let range = text.range(of: q, options: .caseInsensitive) {
+                        let start = text.index(range.lowerBound, offsetBy: -32, limitedBy: text.startIndex) ?? text.startIndex
+                        let end = text.index(range.upperBound, offsetBy: 64, limitedBy: text.endIndex) ?? text.endIndex
+                        let prefix = start > text.startIndex ? "…" : ""
+                        let suffix = end < text.endIndex ? "…" : ""
+                        let snippet = "\(prefix)\(text[start..<end])\(suffix)"
+                        results.append(BookSearchResult(
+                            id: "\(chIdx)-\(page.pageIndex)-\(results.count)",
+                            chapterIndex: chIdx,
+                            pageIndex: page.pageIndex,
+                            chapterTitle: ch.title,
+                            snippet: snippet
+                        ))
+                        if results.count >= 60 { return results }
+                    }
+                }
+            }
+        }
+        return results
     }
 
     // MARK: - Helpers
