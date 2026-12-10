@@ -1,14 +1,23 @@
 import SwiftUI
 import AppKit
+import SeekerCore
 
 // MARK: - Main Markdown Editor Screen
 
 struct MarkdownEditorView: View {
     @Bindable var store: SeekerStore
+    @AppStorage(ZenEInk.storageKey) private var zenEInkMode = false
+    @AppStorage(ZenEInk.focusDimKey) private var zenFocusDim = true
+    @AppStorage(ZenEInk.inkCrispnessKey) private var inkCrispness = 0.5
+    @State private var zenFooterRevealed = false
+
+    private var calibratedTheme: SeekerTheme {
+        store.theme.calibrated(crispness: inkCrispness, zen: false)
+    }
 
     var body: some View {
         HStack(spacing: 0) {
-            if store.showEditorSidebar {
+            if store.showEditorSidebar && !zenEInkMode {
                 EditorSidebarView(store: store)
                     .transition(.move(edge: .leading).combined(with: .opacity))
                 Rectangle()
@@ -16,15 +25,17 @@ struct MarkdownEditorView: View {
                     .frame(width: 1)
             }
 
-            // Focused E-Ink Canvas (or Whimsical Parchment Scroll)
+            // Focused E-Ink Canvas (or Whimsical Parchment Scroll, or Zen E-Ink immersion)
             ZStack {
-                if store.showMarkdownPreview {
-                    store.theme.paper.ignoresSafeArea()
-                    MarkdownPreviewCanvas(store: store)
+                if zenEInkMode {
+                    zenWritingSurface
+                } else if store.showMarkdownPreview {
+                    calibratedTheme.paper.ignoresSafeArea()
+                    MarkdownPreviewCanvas(store: store, themeOverride: calibratedTheme)
                 } else if store.isWhimsicalMode {
                     TypewriterView(store: store)
                 } else {
-                    store.theme.paper.ignoresSafeArea()
+                    calibratedTheme.paper.ignoresSafeArea()
                     GeometryReader { geo in
                         let horizontalInset = max(48, (geo.size.width - store.columnWidth) / 2)
                         EInkTextView(
@@ -32,7 +43,7 @@ struct MarkdownEditorView: View {
                                 get: { store.editorText },
                                 set: { store.editorDidChange($0) }
                             ),
-                            theme: store.theme,
+                            theme: calibratedTheme,
                             font: store.font,
                             fontSize: store.fontSize,
                             lineSpacing: store.lineSpacing,
@@ -43,6 +54,68 @@ struct MarkdownEditorView: View {
                     }
                 }
             }
+            .overlay(alignment: .topTrailing) {
+                // Quiet Zen E-Ink toggle, sitting just left of the corner flip button
+                if !zenEInkMode && !store.isWhimsicalMode {
+                    ZenEInkToggleButton(store: store)
+                        .padding(.top, 8)
+                        .padding(.trailing, 52)
+                        .transition(.opacity)
+                }
+            }
+        }
+    }
+
+    // MARK: - Zen E-Ink Writing Surface
+
+    /// Full-bleed matte page, centred optimal measure (~60–70 characters), generous
+    /// top whitespace, deeper ink and optional paragraph focus. Word count whispers in
+    /// only when the pointer rests near the bottom edge.
+    private var zenWritingSurface: some View {
+        let zt = store.theme.calibrated(crispness: inkCrispness, zen: true)
+        return GeometryReader { geo in
+            let column = min(max(store.columnWidth, 560), 700)
+            let horizontalInset = max(64, (geo.size.width - column) / 2)
+            ZStack(alignment: .bottom) {
+                zt.paper.ignoresSafeArea()
+
+                if store.showMarkdownPreview {
+                    MarkdownPreviewCanvas(store: store, themeOverride: zt)
+                } else {
+                    EInkTextView(
+                        text: Binding(
+                            get: { store.editorText },
+                            set: { store.editorDidChange($0) }
+                        ),
+                        theme: zt,
+                        font: store.font,
+                        fontSize: store.fontSize,
+                        lineSpacing: max(store.lineSpacing, 1.55),
+                        horizontalInset: horizontalInset,
+                        focusTrigger: store.editorFocusTrigger,
+                        scrollToLine: $store.scrollToLineTrigger,
+                        verticalInset: max(88, geo.size.height * 0.16),
+                        focusDim: zenFocusDim
+                    )
+                }
+
+                Text("\(store.wordCount) words  ·  \(store.readingTimeMinutes) min")
+                    .font(.system(size: 10.5, design: .serif))
+                    .tracking(0.4)
+                    .foregroundStyle(zt.inkMuted.opacity(0.75))
+                    .padding(.bottom, 18)
+                    .opacity(zenFooterRevealed ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
+            .onContinuousHover { phase in
+                var reveal = false
+                if case .active(let location) = phase {
+                    reveal = location.y > geo.size.height - 56
+                }
+                if reveal != zenFooterRevealed {
+                    withAnimation(.easeOut(duration: reveal ? 0.2 : 0.5)) { zenFooterRevealed = reveal }
+                }
+            }
         }
     }
 }
@@ -51,6 +124,7 @@ struct MarkdownEditorView: View {
 
 struct EditorSidebarView: View {
     @Bindable var store: SeekerStore
+    @AppStorage(ZenEInk.storageKey) private var zenEInkMode = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -129,6 +203,21 @@ struct EditorSidebarView: View {
                     }
                     .buttonStyle(.plain)
                     .help(store.showMarkdownPreview ? "Back to Editor" : "Preview Markdown (⌘⇧P)")
+
+                    Button {
+                        ZenEInk.prepareEntry(store: store)
+                        withAnimation(ZenEInk.animation) { zenEInkMode = true }
+                    } label: {
+                        Image(systemName: "leaf")
+                            .font(.caption2.weight(.semibold))
+                            .frame(width: 30, height: 22)
+                            .background(store.theme.surface)
+                            .foregroundStyle(store.theme.ink)
+                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                            .overlay(RoundedRectangle(cornerRadius: 5).stroke(store.theme.border, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Zen E-Ink Mode (⌥⌘Z)")
                 }
 
                 // Search notes
@@ -277,6 +366,9 @@ struct EditorSidebarView: View {
 
 struct MarkdownPreviewCanvas: View {
     @Bindable var store: SeekerStore
+    var themeOverride: SeekerTheme? = nil
+
+    private var theme: SeekerTheme { themeOverride ?? store.theme }
 
     var body: some View {
         ScrollView {
@@ -285,7 +377,7 @@ struct MarkdownPreviewCanvas: View {
                 if blocks.isEmpty {
                     Text("Nothing to preview yet.")
                         .font(store.font.swiftUIFont(size: store.fontSize))
-                        .foregroundStyle(store.theme.inkMuted)
+                        .foregroundStyle(theme.inkMuted)
                 } else {
                     ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                         switch block {
@@ -295,17 +387,17 @@ struct MarkdownPreviewCanvas: View {
                                     size: level == 1 ? store.fontSize * 1.55 : (level == 2 ? store.fontSize * 1.28 : store.fontSize * 1.12),
                                     weight: .bold
                                 ))
-                                .foregroundStyle(store.theme.ink)
+                                .foregroundStyle(theme.ink)
                                 .padding(.top, level == 1 ? 14 : 8)
 
                         case .bullet(let indent, let text):
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 Text("•")
                                     .font(store.font.swiftUIFont(size: store.fontSize, weight: .bold))
-                                    .foregroundStyle(store.theme.accent)
+                                    .foregroundStyle(theme.accent)
                                 Text((try? AttributedString(markdown: text)) ?? AttributedString(text))
                                     .font(store.font.swiftUIFont(size: store.fontSize))
-                                    .foregroundStyle(store.theme.ink)
+                                    .foregroundStyle(theme.ink)
                                     .lineSpacing(store.fontSize * (store.lineSpacing - 1.0))
                                     .textSelection(.enabled)
                             }
@@ -315,10 +407,10 @@ struct MarkdownPreviewCanvas: View {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Text("\(num).")
                                     .font(.system(size: store.fontSize * 0.88, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(store.theme.inkMuted)
+                                    .foregroundStyle(theme.inkMuted)
                                 Text((try? AttributedString(markdown: text)) ?? AttributedString(text))
                                     .font(store.font.swiftUIFont(size: store.fontSize))
-                                    .foregroundStyle(store.theme.ink)
+                                    .foregroundStyle(theme.ink)
                                     .lineSpacing(store.fontSize * (store.lineSpacing - 1.0))
                                     .textSelection(.enabled)
                             }
@@ -328,11 +420,11 @@ struct MarkdownPreviewCanvas: View {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 Image(systemName: checked ? "checkmark.square.fill" : "square")
                                     .font(.system(size: store.fontSize * 0.85))
-                                    .foregroundStyle(checked ? store.theme.accent : store.theme.inkMuted)
+                                    .foregroundStyle(checked ? theme.accent : theme.inkMuted)
                                 Text((try? AttributedString(markdown: text)) ?? AttributedString(text))
                                     .font(store.font.swiftUIFont(size: store.fontSize))
                                     .strikethrough(checked)
-                                    .foregroundStyle(checked ? store.theme.inkMuted : store.theme.ink)
+                                    .foregroundStyle(checked ? theme.inkMuted : theme.ink)
                                     .lineSpacing(store.fontSize * (store.lineSpacing - 1.0))
                                     .textSelection(.enabled)
                             }
@@ -341,11 +433,11 @@ struct MarkdownPreviewCanvas: View {
                         case .quote(let text):
                             HStack(alignment: .top, spacing: 12) {
                                 Rectangle()
-                                    .fill(store.theme.border)
+                                    .fill(theme.border)
                                     .frame(width: 2.5)
                                 Text((try? AttributedString(markdown: text)) ?? AttributedString(text))
                                     .font(store.font.swiftUIFont(size: store.fontSize).italic())
-                                    .foregroundStyle(store.theme.inkMuted)
+                                    .foregroundStyle(theme.inkMuted)
                                     .lineSpacing(store.fontSize * (store.lineSpacing - 1.0))
                                     .textSelection(.enabled)
                             }
@@ -353,14 +445,14 @@ struct MarkdownPreviewCanvas: View {
 
                         case .divider:
                             Rectangle()
-                                .fill(store.theme.border)
+                                .fill(theme.border)
                                 .frame(height: 1)
                                 .padding(.vertical, 8)
 
                         case .paragraph(let text):
                             Text((try? AttributedString(markdown: text)) ?? AttributedString(text))
                                 .font(store.font.swiftUIFont(size: store.fontSize))
-                                .foregroundStyle(store.theme.ink)
+                                .foregroundStyle(theme.ink)
                                 .lineSpacing(store.fontSize * (store.lineSpacing - 1.0))
                                 .textSelection(.enabled)
                         }
@@ -499,43 +591,16 @@ final class SeekerNSTextView: NSTextView {
                 ? ns.substring(with: NSRange(location: lineRange.location, length: prefixLen))
                 : ""
 
-            // Instant checkbox expansion: typing "]" after "-[", "-[ ", "• [", "• [ ", or "[" at start of line
-            if str == "]" {
-                if let m = matchFirst(#"^(\s*)(?:[-*+•]\s*\[|\[)\s?$"#, in: beforeCursor) {
-                    let indent = m[1]
-                    let replaceRange = NSRange(location: lineRange.location + indent.count, length: prefixLen - indent.count)
-                    if shouldChangeText(in: replaceRange, replacementString: "- [ ] ") {
-                        replaceCharacters(in: replaceRange, with: "- [ ] ")
-                        didChangeText()
-                        setSelectedRange(NSRange(location: replaceRange.location + 6, length: 0))
-                        return
-                    }
-                }
-            }
-
-            // Space-triggered expansions
-            if str == " ", prefixLen > 0 {
-                // Convert "-[]", "-[ ]", "[]", "• []", "• [ ]" + space -> "- [ ] "
-                if let m = matchFirst(#"^(\s*)(?:[-*+•]\s*|\b)\[\s?\]$"#, in: beforeCursor) {
-                    let indent = m[1]
-                    let replaceRange = NSRange(location: lineRange.location + indent.count, length: prefixLen - indent.count)
-                    if shouldChangeText(in: replaceRange, replacementString: "- [ ] ") {
-                        replaceCharacters(in: replaceRange, with: "- [ ] ")
-                        didChangeText()
-                        setSelectedRange(NSRange(location: replaceRange.location + 6, length: 0))
-                        return
-                    }
-                }
-                // Live auto-bullet: typing space after leading "-", "*", or "+" converts it to a crisp "• " bullet
-                if let m = matchFirst(#"^(\s*)([-*+])$"#, in: beforeCursor) {
-                    let indent = m[1]
-                    let markerRange = NSRange(location: lineRange.location + indent.count, length: 1)
-                    if shouldChangeText(in: markerRange, replacementString: "• ") {
-                        replaceCharacters(in: markerRange, with: "• ")
-                        didChangeText()
-                        setSelectedRange(NSRange(location: markerRange.location + 2, length: 0))
-                        return
-                    }
+            if let str, let expansion = MarkdownListHelper.expansionForInsertedCharacter(str, beforeCursor: beforeCursor) {
+                let replaceRange = NSRange(
+                    location: lineRange.location + expansion.indentLength,
+                    length: expansion.replaceLengthFromIndent
+                )
+                if shouldChangeText(in: replaceRange, replacementString: expansion.replacement) {
+                    replaceCharacters(in: replaceRange, with: expansion.replacement)
+                    didChangeText()
+                    setSelectedRange(NSRange(location: replaceRange.location + expansion.cursorOffsetFromReplaceStart, length: 0))
+                    return
                 }
             }
         }
@@ -781,6 +846,10 @@ struct EInkTextView: NSViewRepresentable {
     let horizontalInset: CGFloat
     let focusTrigger: Int
     @Binding var scrollToLine: Int?
+    /// Top/bottom whitespace around the writing column (Zen uses a taller margin).
+    var verticalInset: CGFloat = 76
+    /// Zen paragraph focus: gently dims every paragraph except the one being written.
+    var focusDim: Bool = false
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -828,7 +897,7 @@ struct EInkTextView: NSViewRepresentable {
         context.coordinator.parent = self
         guard let textView = scrollView.documentView as? NSTextView else { return }
 
-        let inset = NSSize(width: horizontalInset, height: 76)
+        let inset = NSSize(width: horizontalInset, height: verticalInset)
         if textView.textContainerInset != inset {
             textView.textContainerInset = inset
         }
@@ -840,6 +909,9 @@ struct EInkTextView: NSViewRepresentable {
         if needsTextSync || needsRestyle {
             context.coordinator.lastStyleKey = styleKey
             applyStyling(to: textView, coordinator: context.coordinator, forceTextSync: needsTextSync)
+            applyFocusDim(in: textView, coordinator: context.coordinator)
+        } else if context.coordinator.lastFocusDim != focusDim {
+            applyFocusDim(in: textView, coordinator: context.coordinator)
         }
 
         if context.coordinator.lastFocusTrigger != focusTrigger {
@@ -887,6 +959,31 @@ struct EInkTextView: NSViewRepresentable {
         let clampedLoc = min(selected.location, maxLoc)
         let clampedLen = min(selected.length, maxLoc - clampedLoc)
         textView.setSelectedRange(NSRange(location: clampedLoc, length: clampedLen))
+    }
+
+    /// Uses layout-manager temporary attributes, so the Markdown text storage (and the
+    /// saved file) is never touched. Only engages TextKit's layout manager when enabled.
+    fileprivate func applyFocusDim(in textView: NSTextView, coordinator: Coordinator) {
+        coordinator.lastFocusDim = focusDim
+        guard focusDim || coordinator.focusDimApplied, let lm = textView.layoutManager else { return }
+        let ns = textView.string as NSString
+        let full = NSRange(location: 0, length: ns.length)
+        lm.removeTemporaryAttribute(.foregroundColor, forCharacterRange: full)
+        coordinator.focusDimApplied = false
+        guard focusDim, full.length > 0 else { return }
+
+        let sel = textView.selectedRange()
+        let anchor = NSRange(location: min(sel.location, ns.length), length: min(sel.length, ns.length - min(sel.location, ns.length)))
+        let focus = ns.paragraphRange(for: anchor)
+        let dim = theme.nsInk.withAlphaComponent(theme.isDark ? 0.40 : 0.42)
+        if focus.location > 0 {
+            lm.addTemporaryAttribute(.foregroundColor, value: dim, forCharacterRange: NSRange(location: 0, length: focus.location))
+        }
+        let end = NSMaxRange(focus)
+        if end < ns.length {
+            lm.addTemporaryAttribute(.foregroundColor, value: dim, forCharacterRange: NSRange(location: end, length: ns.length - end))
+        }
+        coordinator.focusDimApplied = true
     }
 
     fileprivate func makeBaseParagraphStyle() -> NSMutableParagraphStyle {
@@ -1088,6 +1185,8 @@ struct EInkTextView: NSViewRepresentable {
         var isUpdating = false
         var lastStyleKey = ""
         var lastFocusTrigger = -1
+        var lastFocusDim = false
+        var focusDimApplied = false
 
         init(_ parent: EInkTextView) {
             self.parent = parent
@@ -1111,6 +1210,13 @@ struct EInkTextView: NSViewRepresentable {
             tv.typingAttributes = baseAttrs
             tv.setSelectedRange(selected)
             isUpdating = false
+            parent.applyFocusDim(in: tv, coordinator: self)
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard !isUpdating, parent.focusDim || focusDimApplied,
+                  let tv = notification.object as? NSTextView else { return }
+            parent.applyFocusDim(in: tv, coordinator: self)
         }
     }
 }

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${1:-0.1.0-alpha}"
+VERSION="${1:-0.3.0-beta}"
 DIST_DIR="$ROOT_DIR/dist"
 APP_DIR="$DIST_DIR/Seeker.app"
 ZIP_PATH="$DIST_DIR/Seeker-v${VERSION}-macOS-arm64.zip"
@@ -30,7 +30,7 @@ let chunkSize = UInt32(8 + png.count).bigEndian
 withUnsafeBytes(of: chunkSize) { icns.append(contentsOf: $0) }
 icns.append(png)
 try icns.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
-' "$ROOT_DIR/Assets/SeekerIcon.png" "$ROOT_DIR/Assets/Seeker.icns"
+' "$ROOT_DIR/Assets/SeekerIcon-LensDark.png" "$ROOT_DIR/Assets/Seeker.icns"
 fi
 
 echo "Building Seeker (release)..."
@@ -91,6 +91,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
             <key>LSItemContentTypes</key>
             <array>
                 <string>org.idpf.epub-container</string>
+                <string>com.adobe.pdf</string>
             </array>
         </dict>
         <dict>

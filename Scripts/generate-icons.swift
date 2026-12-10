@@ -493,34 +493,9 @@ func drawOversizedLens(
     ctx.restoreGState()
 }
 
-// MARK: - Render All 6 Text-Free Seeker Icons
+// MARK: - Render Final 4 Curated Text-Free Seeker Icons
 
-// 1. Flashlight · Beam Dark (Default: SeekerIcon.png)
-do {
-    let ctx = makeContext()
-    drawSquircleBackground(
-        ctx,
-        style: .linearGradient(
-            colors: [rgba(0x282927), rgba(0x1B1C1A), rgba(0x131412)],
-            start: CGPoint(x: iconRect.minX, y: iconRect.minY),
-            end: CGPoint(x: iconRect.maxX, y: iconRect.maxY)
-        )
-    )
-    drawFlashlightIcon(
-        ctx,
-        bodyFill: [rgba(0xEAE6DC), rgba(0xCFC9BC)],
-        headFill: [rgba(0xF5F2EA), rgba(0xDBD5C7)],
-        switchColor: rgba(0xE89D3C),
-        beamColors: [rgba(0xFFCC66, 0.88), rgba(0xF4B24A, 0.34), rgba(0xF4B24A, 0.0)],
-        lensGlowColor: rgba(0xFFE08A, 0.95),
-        outlineColor: nil,
-        shadowColor: rgba(0x000000, 0.45)
-    )
-    drawSquircleRim(ctx, color: rgba(0xFFFFFF, 0.14), lineWidth: 2)
-    savePNG(ctx, to: "SeekerIcon.png")
-}
-
-// 2. Flashlight · E-Ink Paper (SeekerIcon-FlashlightPaper.png)
+// 1. Flashlight · Paper (SeekerIcon-FlashlightPaper.png)
 do {
     let ctx = makeContext()
     drawSquircleBackground(
@@ -545,7 +520,7 @@ do {
     savePNG(ctx, to: "SeekerIcon-FlashlightPaper.png")
 }
 
-// 3. Telescope · Starlight (SeekerIcon-TelescopeNight.png)
+// 2. Telescope · Starlight (SeekerIcon-TelescopeNight.png)
 do {
     let ctx = makeContext()
     drawSquircleBackground(
@@ -568,30 +543,7 @@ do {
     savePNG(ctx, to: "SeekerIcon-TelescopeNight.png")
 }
 
-// 4. Telescope · Paper Dawn (SeekerIcon-TelescopeDawn.png)
-do {
-    let ctx = makeContext()
-    drawSquircleBackground(
-        ctx,
-        style: .linearGradient(
-            colors: [rgba(0xF2E9D8), rgba(0xE5D4BA), rgba(0xD5BEA2)],
-            start: CGPoint(x: iconRect.minX, y: iconRect.minY),
-            end: CGPoint(x: iconRect.maxX, y: iconRect.maxY)
-        )
-    )
-    drawTelescopeIcon(
-        ctx,
-        tubeColors: [rgba(0x2B303A), rgba(0x1B1E26)],
-        accentColor: rgba(0xC26D3A),
-        tripodColor: rgba(0x4E545F),
-        starColor: rgba(0xC26D3A),
-        starGlow: rgba(0xC26D3A, 0.35)
-    )
-    drawSquircleRim(ctx, color: rgba(0x2B303A, 0.12), lineWidth: 2)
-    savePNG(ctx, to: "SeekerIcon-TelescopeDawn.png")
-}
-
-// 5. Optical Lens · Dark (SeekerIcon-LensDark.png — Diver MaskDark sibling)
+// 3. Optical Lens · Dark (Default: SeekerIcon-LensDark.png)
 do {
     let ctx = makeContext()
     drawSquircleBackground(

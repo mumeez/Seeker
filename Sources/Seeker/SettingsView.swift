@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import SeekerCore
 
 enum SeekerSettingsTab: String, CaseIterable, Identifiable {
     case general = "General"
@@ -22,6 +23,10 @@ enum SeekerSettingsTab: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     @Bindable var store: SeekerStore
     @State private var selectedTab: SeekerSettingsTab = .eink
+    @AppStorage(ZenEInk.storageKey) private var zenEInkMode = false
+    @AppStorage(ZenEInk.paperMatteKey) private var paperMatte = 0.5
+    @AppStorage(ZenEInk.inkCrispnessKey) private var inkCrispness = 0.5
+    @AppStorage(ZenEInk.focusDimKey) private var zenFocusDim = true
 
     var body: some View {
         ZStack {
@@ -186,6 +191,31 @@ struct SettingsView: View {
                         .tint(store.theme.accent)
                         .onChange(of: store.autoSave) { _, _ in store.saveConfig() }
                 }
+
+                Divider().overlay(store.theme.border)
+
+                settingRow("Show Bible Tab", subtitle: "Display the bottom-center Bible button (always reachable via ⌘⇧B)") {
+                    Toggle("", isOn: $store.showBibleTab)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(store.theme.accent)
+                        .onChange(of: store.showBibleTab) { _, enabled in
+                            if !enabled && store.mode == .bible {
+                                store.mode = store.previousModeBeforeBible == .bible ? .editor : store.previousModeBeforeBible
+                            }
+                            store.saveConfig()
+                        }
+                }
+
+                Divider().overlay(store.theme.border)
+
+                settingRow("Typewriter Haptic Feedback", subtitle: "Subtle Force Touch trackpad tap on every keystroke in Typewriter & Terminal modes") {
+                    Toggle("", isOn: $store.typewriterHapticsEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(store.theme.accent)
+                        .onChange(of: store.typewriterHapticsEnabled) { _, _ in store.saveConfig() }
+                }
             }
         }
     }
@@ -234,7 +264,7 @@ struct SettingsView: View {
             }
 
             settingsCard {
-                settingRow("Frontlight Warmth", subtitle: "\(Int(store.paperWarmth * 100))% — simulates warm Kindle/Kobo LEDs") {
+                settingRow("Frontlight Warmth", subtitle: "\(Int(store.paperWarmth * 100))% — dual-LED warm frontlight that preserves crisp ink") {
                     Slider(value: $store.paperWarmth, in: 0...1)
                         .frame(width: 180)
                         .tint(store.theme.accent)
@@ -243,11 +273,57 @@ struct SettingsView: View {
 
                 Divider().overlay(store.theme.border)
 
-                settingRow("Matte Paper Grain", subtitle: "\(Int(store.paperGrain * 100))% — subtle diffuser texture to reduce LCD glare") {
+                settingRow("Matte Paper Grain", subtitle: "\(Int(store.paperGrain * 100))% — multi-scale micro-capsule texture & organic paper fiber") {
                     Slider(value: $store.paperGrain, in: 0...1)
                         .frame(width: 180)
                         .tint(store.theme.accent)
                         .onChange(of: store.paperGrain) { _, _ in store.saveConfig() }
+                }
+
+                Divider().overlay(store.theme.border)
+
+                settingRow("Paper Matte Falloff", subtitle: "\(Int(paperMatte * 100))% — gentle ambient diffuse edge falloff") {
+                    Slider(value: $paperMatte, in: 0...1)
+                        .frame(width: 180)
+                        .tint(store.theme.accent)
+                }
+
+                Divider().overlay(store.theme.border)
+
+                settingRow("Ink Crispness", subtitle: crispnessLabel) {
+                    Slider(value: $inkCrispness, in: 0...1)
+                        .frame(width: 180)
+                        .tint(store.theme.accent)
+                }
+            }
+
+            settingsCard {
+                settingRow("Zen E-Ink Mode", subtitle: "Deep distraction-free e-paper immersion in Editor & Reader (⌥⌘Z)") {
+                    Toggle("", isOn: Binding(
+                        get: { zenEInkMode },
+                        set: { enabled in
+                            if enabled {
+                                if store.mode != .editor && store.mode != .reader {
+                                    store.mode = .editor
+                                    store.editorFocusTrigger += 1
+                                }
+                                ZenEInk.prepareEntry(store: store)
+                            }
+                            withAnimation(ZenEInk.animation) { zenEInkMode = enabled }
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(store.theme.accent)
+                }
+
+                Divider().overlay(store.theme.border)
+
+                settingRow("Zen Paragraph Focus", subtitle: "Gently dims surrounding paragraphs while writing in Zen Markdown") {
+                    Toggle("", isOn: $zenFocusDim)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(store.theme.accent)
                 }
             }
 
@@ -282,13 +358,44 @@ struct SettingsView: View {
 
                 Divider().overlay(store.theme.border)
 
-                settingRow("Page Width", subtitle: "\(Int(store.columnWidth)) px reading measure") {
-                    Slider(value: $store.columnWidth, in: 500...920, step: 20)
-                        .frame(width: 180)
-                        .tint(store.theme.accent)
-                        .onChange(of: store.columnWidth) { _, _ in store.saveConfig() }
+                VStack(alignment: .leading, spacing: 10) {
+                    settingRow(
+                        "Reading Width & Margins",
+                        subtitle: ReadingWidthPreset.isFullWidth(store.columnWidth)
+                            ? "Full width — minimal side margins in E-Reader & Bible"
+                            : "\(Int(store.columnWidth)) px measure — applies live to Editor, E-Reader & Bible"
+                    ) {
+                        Slider(value: $store.columnWidth, in: 500...1440, step: 20)
+                            .frame(width: 180)
+                            .tint(store.theme.accent)
+                            .onChange(of: store.columnWidth) { _, _ in store.saveConfig() }
+                    }
+
+                    HStack(spacing: 6) {
+                        ForEach(ReadingWidthPreset.allCases) { preset in
+                            let isSelected = ReadingWidthPreset.nearest(to: store.columnWidth) == preset
+                            Button(preset.displayName) {
+                                withAnimation(.easeInOut(duration: 0.14)) {
+                                    store.columnWidth = preset.columnWidth
+                                    store.saveConfig()
+                                }
+                            }
+                            .buttonStyle(SeekerPillButtonStyle(theme: store.theme, active: isSelected))
+                        }
+                    }
                 }
             }
+        }
+    }
+
+    private var crispnessLabel: String {
+        let pct = Int((inkCrispness * 100).rounded())
+        if inkCrispness < 0.35 {
+            return "\(pct)% — Soft Matte (gentlest low-contrast ink)"
+        } else if inkCrispness > 0.65 {
+            return "\(pct)% — Crisp Carta 1300 (deepest ink density)"
+        } else {
+            return "\(pct)% — Balanced Carta (calibrated e-paper contrast)"
         }
     }
 
@@ -296,7 +403,7 @@ struct SettingsView: View {
 
     private var appIconTab: some View {
         VStack(alignment: .leading, spacing: 18) {
-            header("App Icon", subtitle: "Choose your text-free Seeker app icon — updates Dock & Applications immediately.")
+            header("App Icon", subtitle: "Choose your text-free Seeker app icon — updates the Dock icon immediately.")
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                 ForEach(AppIconVariant.allCases) { variant in
@@ -316,22 +423,15 @@ struct SettingsView: View {
                                     .frame(width: 94, height: 94)
                             }
 
-                            VStack(spacing: 3) {
-                                HStack(spacing: 5) {
-                                    Text(variant.name)
-                                        .font(.callout.weight(.semibold))
-                                        .foregroundStyle(store.theme.ink)
-                                    if isSelected {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .font(.caption)
-                                            .foregroundStyle(store.theme.accent)
-                                    }
+                            HStack(spacing: 5) {
+                                Text(variant.name)
+                                    .font(.callout.weight(.semibold))
+                                    .foregroundStyle(store.theme.ink)
+                                if isSelected {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(store.theme.accent)
                                 }
-                                Text(variant.subtitle)
-                                    .font(.caption2)
-                                    .foregroundStyle(store.theme.inkMuted)
-                                    .multilineTextAlignment(.center)
-                                    .lineLimit(2)
                             }
                         }
                         .padding(14)
@@ -353,6 +453,8 @@ struct SettingsView: View {
 
     private let shortcuts: [(String, String)] = [
         ("⌘E", "Flip between Markdown Editor & E-Reader"),
+        ("⌥⌘Z", "Toggle Zen E-Ink Mode (Editor & Reader)"),
+        ("Esc", "Exit Zen E-Ink Mode"),
         ("⌘\\", "Toggle Left Sidebar (Editor or Reader)"),
         ("⌘N", "New Blank Note"),
         ("⌘S", "Save Current Note"),
@@ -406,6 +508,9 @@ struct SettingsView: View {
 
                 Button {
                     store.resetToDefaults()
+                    paperMatte = 0.5
+                    inkCrispness = 0.5
+                    zenFocusDim = true
                 } label: {
                     Text("Reset to Defaults")
                         .font(.caption.weight(.medium))

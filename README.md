@@ -5,11 +5,11 @@
 <h1 align="center">Seeker</h1>
 
 <p align="center">
-  <strong>A calm, native macOS Markdown writer, mechanical typewriter, EPUB/PDF e-reader, and virtual Schuyler-style study Bible crafted to feel as close to an e-ink display as a laptop screen can get.</strong>
+  <strong>A calm, native macOS Markdown writer, mechanical typewriter, EPUB/PDF e-reader, and heirloom leather study Bible crafted to feel as close to an e-ink display as a laptop screen can get.</strong>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-v0.2.0--alpha-E89D3C?style=flat-square&labelColor=1B1C1A" alt="Alpha Status" />
+  <img src="https://img.shields.io/badge/status-v0.3.0--beta-E89D3C?style=flat-square&labelColor=1B1C1A" alt="Beta Status" />
   <img src="https://img.shields.io/badge/platform-macOS%2014%2B-2EC4B6?style=flat-square&labelColor=1B1C1A" alt="macOS 14+" />
   <img src="https://img.shields.io/badge/swift-5.9%2B-orange?style=flat-square&labelColor=1B1C1A" alt="Swift 5.9+" />
   <img src="https://img.shields.io/badge/built%20with-Gemini%20Neon-A855F7?style=flat-square&labelColor=1B1C1A" alt="Built with Gemini Neon" />
@@ -38,7 +38,7 @@ Built as a sibling app to [**Diver**](https://github.com/mumeez/Diver) using **1
 - **Authentic e-ink surface** — calibrated matte paper palettes, procedural micro-paper diffuser grain, and a Kindle/Kobo-style **Frontlight Warmth** slider.
 - **Calm, minimal chrome** — opens straight into a blank page with quiet corner controls, full keyboard shortcuts, and a Ghostty-style config file at `~/.config/seeker/config`.
 
-> **Note:** Seeker is currently in **Alpha (`v0.2.0-alpha`)**. Core Markdown writing, Mechanical Typewriter Mode, EPUB/PDF reading, Virtual Bible Mode, highlights/export, and live config reloading are ready for daily testing — feedback and ideas are very welcome!
+> **Note:** Seeker is currently in **Beta (`v0.3.0-beta`)**. Core Markdown writing, Mechanical Typewriter Mode, EPUB/PDF reading, Virtual Bible Mode, highlights/export, and live config reloading are ready for daily testing — feedback and ideas are very welcome!
 
 ---
 
@@ -49,7 +49,7 @@ Built as a sibling app to [**Diver**](https://github.com/mumeez/Diver) using **1
   - *Paper (4):* Carta Day, Kindle Warm, reMarkable Matte, Book Paper.
   - *Night (2):* E-Ink Night, Amber Lamp.
 - **Tactile Paper Controls:** Adjustable **Frontlight Warmth** slider and procedural **Matte Paper Grain** diffuser to cut LCD glare.
-- **Book-Grade Typefaces:** Switch between Charter, Iowan Old Style, Baskerville, Georgia, New York, Menlo Mono, and Clean Sans — with shared font size, line spacing, and column width across both editor and reader.
+- **Book-Grade Typefaces & Adjustable Reading Width:** Switch between Charter, Iowan Old Style, Baskerville, Georgia, New York, Menlo Mono, and Clean Sans — with shared font size, line spacing, and adjustable reading width/margins (*Narrow*, *Medium*, *Wide*, *Full*, or custom measure) across Editor, E-Reader, and E-Ink Bible.
 
 ### Minimal Blank-Page Markdown Writer
 - Opens directly into a focused, auto-focused Markdown page with three quiet corner controls:
@@ -64,29 +64,32 @@ Built as a sibling app to [**Diver**](https://github.com/mumeez/Diver) using **1
   - **1980s Retro Cream:** Classic 1984 Mac / Wheelwriter-inspired putty shell with retro rainbow badge, green phosphor LCD status strip (`READY LN / COL`), and sculpted keycaps with orange Return key.
 - **Tactile Audio & Motion:** Procedural `AVAudioEngine` sound synthesizer (mechanical key clacks, spacebar thump, right-margin bell **DING!**, and carriage return bell + ratchet zip) with live key-strike animation and paper-feed bounce.
 
-### Virtual Bible Mode (`⌘⇧B` · Bottom-Center `Bible` Tab)
-- **3 Translations Across All 66 Books:** Switch between **1611 KJV**, **BSB**, and **NLT** with automatic persistent offline caching (`~/Documents/Seeker/BibleCache/`).
-- **Virtual Schuyler-Inspired Leather Bible:** 5 goatskin editions (*Imperial Blue*, *British Tan*, *Firebrick Red*, *Black Goatskin*, *Forest Green*) with yapp overhang, gold perimeter tooling, red-under-gold art-gilt page edges, 3 satin ribbons, and page turns — or toggle off for the minimal E-Ink Reader look.
-- **Flexible Study Layouts:** Switch between **Single / Double Column** and **Verse-by-Verse / Paragraph**, or enable **Parallel Split** to compare two translations side-by-side (clean E-Ink, single-column verse-by-verse).
-- **KJV References & 1611 Footnotes Sidebar:** Toggleable study margin with clickable cross-references that jump directly to the referenced passage.
+### Virtual Bible Mode (`⌘⇧B` · Optional Bottom-Center `Bible` Tab)
+- **3 Open-Licensed Translations Across All 66 Books** (powered by the [Free Use Bible API](https://bible.helloao.org) with automatic persistent offline caching in `~/Documents/Seeker/BibleCache/`):
+  - **KJV** — King James Version (1769) (*Public Domain*)
+  - **BSB** — Berean Standard Bible (*Public Domain · CC0 1.0*)
+  - **FBV** — Free Bible Version (*CC BY-SA 4.0*, © Dr. Jonathan Gallagher / Free Bible Ministry)
+- **Virtual Heirloom Leather Bible:** 5 goatskin editions (*Imperial Blue*, *British Tan*, *Firebrick Red*, *Black Goatskin*, *Forest Green*) with Full/Half/No Yapp overhang, gold perimeter tooling, red-under-gold art-gilt page edges, 3 satin ribbons, and page turns — or toggle off for the minimal E-Ink Reader look.
+- **Flexible Study Layouts:** Switch between **Single / Double Column** and **Verse-by-Verse / Paragraph**, adjust reading width & margins, or enable **Parallel Split** to compare two translations side-by-side.
+- **Study Margin Sidebar:** Personal verse margin notes, color highlights, whole-Bible offline search, and curated KJV cross-references — plus an optional toggle in **Settings → General → Show Bible Tab** for users who prefer to hide the bottom-center tab.
 
 ### EPUB / PDF Library & Focused E-Reader
 - **Clean Library Grid (`⌘L`):** Matte book covers with a **`+` menu** to add files (`.epub`, `.pdf`, `.txt`, `.md`), import folders recursively, or **Link an E-Book Folder** that auto-populates on launch, plus **Continue Reading** and last-opened book restoration.
 - **Unified Reading Surface:** Books open in the exact same e-ink surface and typography as the editor, with a slide-out **TOC**, **Notes** (Bookmarks, right-click Highlights, and one-click **Export Notes to Markdown**), full-text **Search** across all chapters, and **Interactive 3D Physical Book Mode** (`⌘⇧W`).
 
 ### App Icons & Ghostty-Style Config
-- **6 Text-Free App Icons** (switchable live in **Settings → App Icon**, synced to both the Dock and `/Applications/Seeker.app`):
-  - Flashlight · Beam, Flashlight · E-Ink, Telescope · Starlight, Telescope · Dawn, Optical Lens · Dark, Optical Lens · Paper.
+- **4 Curated Text-Free App Icons** (switchable live in **Settings → App Icon**, updates the Dock icon immediately):
+  - Optical Lens Dark *(default)*, Optical Lens Paper, Flashlight Paper, Telescope Starlight.
 - **Ghostty-Style Config (`~/.config/seeker/config`):** Human-readable `key = value` config with live hot-reload (`⌘⇧,`).
 
 ---
 
-## Installing & Running the Alpha
+## Installing & Running the Beta
 
 ### Option 1: Download Prebuilt `Seeker.app` (Apple Silicon · No Xcode Needed)
-1. Grab **`Seeker-v0.1.0-alpha-macOS-arm64.zip`** from the [**Latest Alpha Release**](https://github.com/mumeez/Seeker/releases/tag/v0.1.0-alpha).
+1. Grab **`Seeker-v0.3.0-beta-macOS-arm64.zip`** from the [**Latest Release**](https://github.com/mumeez/Seeker/releases/latest).
 2. Unzip and drag **`Seeker.app`** into `/Applications`.
-3. Since this alpha build is ad-hoc signed (not yet Apple-notarized), clear the quarantine attribute once before opening:
+3. Since this pre-notarization beta build is ad-hoc signed, clear the quarantine attribute once before opening:
    ```bash
    xattr -cr /Applications/Seeker.app
    ```
@@ -150,7 +153,7 @@ app-icon = lens-dark
 font = new-york
 font-size = 20
 line-spacing = 1.68
-column-width = 680
+column-width = 920
 paper-warmth = 0.96
 paper-grain = 0.85
 notes-folder = ~/Documents/Seeker/Notes
@@ -160,13 +163,14 @@ typewriter-model = classic1910s
 typewriter-sound = true
 auto-save = true
 reader-paged = true
+show-bible-tab = true
 ```
 
 ---
 
 ## Requesting Features & Reporting Bugs
 
-Since Seeker is in **Alpha**, your feedback directly shapes what gets built next:
+Since Seeker is in **Beta**, your feedback directly shapes what gets built next:
 - **Found a bug?** Open a [**Bug Report**](https://github.com/mumeez/Seeker/issues/new?template=bug_report.yml).
 - **Want a feature or e-ink theme?** Open a [**Feature Request**](https://github.com/mumeez/Seeker/issues/new?template=feature_request.yml).
 - **Track progress:** Check the [**Issues**](https://github.com/mumeez/Seeker/issues) tab to see what's planned and upvote ideas with a 👍.
@@ -180,7 +184,7 @@ Since Seeker is in **Alpha**, your feedback directly shapes what gets built next
 - [x] Reading progress sync & last-opened book restoration
 - [x] Additional e-book formats (PDF & plain text reader mode) + Linked E-Book Folders
 - [x] Mechanical Typewriter Mode (1910s Classic Black & 1980s Retro Cream + procedural audio)
-- [x] Virtual Schuyler-style Bible Mode (1611 KJV, BSB, NLT, Parallel Split & KJV References)
+- [x] Virtual Heirloom Bible Mode (KJV, BSB, FBV, Parallel Split & KJV Cross-References)
 - [ ] Apple-notarized `.app` bundle & Homebrew Cask (`brew install --cask seeker`)
 
 ---

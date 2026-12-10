@@ -1,9 +1,19 @@
 import SwiftUI
 import AppKit
+import SeekerCore
 
 struct ReaderView: View {
     @Bindable var store: SeekerStore
     @State private var keyMonitor: Any? = nil
+    @AppStorage(ZenEInk.storageKey) private var zenEInkMode = false
+    @AppStorage(ZenEInk.inkCrispnessKey) private var inkCrispness = 0.5
+    @State private var zenProgressRevealed = false
+    @State private var zenHoveredMargin: Int = 0 // -1 left, 1 right, 0 none
+
+    /// Calibrated e-ink palette (with optional Deep E-Ink Immersion in Zen mode).
+    private var theme: SeekerTheme {
+        store.theme.calibrated(crispness: inkCrispness, zen: zenEInkMode)
+    }
 
     private var currentChapter: EPUBChapter? {
         store.currentChapter
@@ -20,7 +30,7 @@ struct ReaderView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if store.showReaderSidebar {
+            if store.showReaderSidebar && !zenEInkMode {
                 ReaderSidebarView(store: store)
                     .transition(.move(edge: .leading).combined(with: .opacity))
                 Rectangle()
@@ -28,11 +38,22 @@ struct ReaderView: View {
                     .frame(width: 1)
             }
 
-            // Active Reading Surface: Interactive 3D Physical Book OR Focused E-Ink Reader
-            if store.isWhimsicalMode {
+            // Active Reading Surface: Zen E-Ink page, Interactive 3D Physical Book, or Focused E-Ink Reader
+            if zenEInkMode && currentChapter != nil {
+                zenEInkReader
+            } else if store.isWhimsicalMode {
                 InteractiveBookView(store: store)
             } else {
                 standardEInkReader
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            // Quiet Zen E-Ink toggle, just left of the corner flip button
+            if !zenEInkMode && !store.isWhimsicalMode && currentChapter != nil {
+                ZenEInkToggleButton(store: store)
+                    .padding(.top, 8)
+                    .padding(.trailing, 52)
+                    .transition(.opacity)
             }
         }
         .onAppear { installKeyMonitor() }
@@ -42,8 +63,9 @@ struct ReaderView: View {
     // MARK: - Focused E-Ink Reader (Paged & Scroll Modes + Bookmarks)
 
     private var standardEInkReader: some View {
-        ZStack(alignment: .bottom) {
-            store.theme.paper.ignoresSafeArea()
+        let contentMaxWidth: CGFloat = ReadingWidthPreset.isFullWidth(store.columnWidth) ? .infinity : CGFloat(store.columnWidth)
+        return ZStack(alignment: .bottom) {
+            theme.paper.ignoresSafeArea()
 
             if let chapter = currentChapter {
                 if store.readerPagedMode {
@@ -53,12 +75,12 @@ struct ReaderView: View {
                         HStack {
                             Text(store.activeBook?.title ?? "")
                                 .font(.system(size: 11, design: .serif))
-                                .foregroundStyle(store.theme.inkMuted)
+                                .foregroundStyle(theme.inkMuted)
                                 .lineLimit(1)
                             Spacer()
                             Text(chapter.title)
                                 .font(.system(size: 11, design: .serif))
-                                .foregroundStyle(store.theme.inkMuted)
+                                .foregroundStyle(theme.inkMuted)
                                 .lineLimit(1)
 
                             Button {
@@ -66,14 +88,14 @@ struct ReaderView: View {
                             } label: {
                                 Image(systemName: store.isCurrentPageBookmarked ? "bookmark.fill" : "bookmark")
                                     .font(.system(size: 13))
-                                    .foregroundStyle(store.isCurrentPageBookmarked ? store.theme.accent : store.theme.inkMuted)
+                                    .foregroundStyle(store.isCurrentPageBookmarked ? theme.accent : theme.inkMuted)
                                     .padding(.leading, 8)
                             }
                             .buttonStyle(.plain)
                             .help(store.isCurrentPageBookmarked ? "Remove Bookmark (⌘D)" : "Bookmark Page (⌘D)")
                         }
-                        .frame(maxWidth: store.columnWidth)
-                        .padding(.horizontal, 48)
+                        .frame(maxWidth: contentMaxWidth)
+                        .padding(.horizontal, 36)
                         .padding(.top, 52)
                         .padding(.bottom, 16)
 
@@ -86,8 +108,8 @@ struct ReaderView: View {
                                     }
                                 }
                             }
-                            .frame(maxWidth: store.columnWidth, alignment: .leading)
-                            .padding(.horizontal, 48)
+                            .frame(maxWidth: contentMaxWidth, alignment: .leading)
+                            .padding(.horizontal, 36)
                             .padding(.bottom, 24)
                             .frame(maxWidth: .infinity)
                         }
@@ -101,10 +123,10 @@ struct ReaderView: View {
                                     .font(.caption.weight(.medium))
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 6)
-                                    .background(store.theme.surface)
-                                    .foregroundStyle(canGoBack ? store.theme.ink : store.theme.inkMuted.opacity(0.4))
+                                    .background(theme.surface)
+                                    .foregroundStyle(canGoBack ? theme.ink : theme.inkMuted.opacity(0.4))
                                     .clipShape(RoundedRectangle(cornerRadius: 6))
-                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(store.theme.border, lineWidth: 1))
+                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(theme.border, lineWidth: 1))
                             }
                             .buttonStyle(.plain)
                             .disabled(!canGoBack)
@@ -113,7 +135,7 @@ struct ReaderView: View {
 
                             Text("Ch. \(store.currentChapterIndex + 1)/\(max(1, store.activeChapters.count))  ·  Page \(store.currentPageIndex + 1)/\(max(1, currentPages.count))")
                                 .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(store.theme.inkMuted)
+                                .foregroundStyle(theme.inkMuted)
 
                             Spacer()
 
@@ -127,16 +149,16 @@ struct ReaderView: View {
                                 .font(.caption.weight(.medium))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
-                                .background(store.theme.surface)
-                                .foregroundStyle(canGoForward ? store.theme.ink : store.theme.inkMuted.opacity(0.4))
+                                .background(theme.surface)
+                                .foregroundStyle(canGoForward ? theme.ink : theme.inkMuted.opacity(0.4))
                                 .clipShape(RoundedRectangle(cornerRadius: 6))
-                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(store.theme.border, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(theme.border, lineWidth: 1))
                             }
                             .buttonStyle(.plain)
                             .disabled(!canGoForward)
                         }
-                        .frame(maxWidth: store.columnWidth)
-                        .padding(.horizontal, 48)
+                        .frame(maxWidth: contentMaxWidth)
+                        .padding(.horizontal, 36)
                         .padding(.bottom, 18)
                         .padding(.top, 8)
                     }
@@ -148,19 +170,19 @@ struct ReaderView: View {
                                 HStack {
                                     Text(store.activeBook?.title ?? "")
                                         .font(.system(size: 11, design: .serif))
-                                        .foregroundStyle(store.theme.inkMuted)
+                                        .foregroundStyle(theme.inkMuted)
                                         .lineLimit(1)
                                     Spacer()
                                     Text(chapter.title)
                                         .font(.system(size: 11, design: .serif))
-                                        .foregroundStyle(store.theme.inkMuted)
+                                        .foregroundStyle(theme.inkMuted)
                                         .lineLimit(1)
                                     Button {
                                         store.toggleBookmarkForCurrentPage()
                                     } label: {
                                         Image(systemName: store.isCurrentPageBookmarked ? "bookmark.fill" : "bookmark")
                                             .font(.system(size: 13))
-                                            .foregroundStyle(store.isCurrentPageBookmarked ? store.theme.accent : store.theme.inkMuted)
+                                            .foregroundStyle(store.isCurrentPageBookmarked ? theme.accent : theme.inkMuted)
                                             .padding(.leading, 8)
                                     }
                                     .buttonStyle(.plain)
@@ -178,10 +200,10 @@ struct ReaderView: View {
                                             .font(.callout.weight(.medium))
                                             .padding(.horizontal, 14)
                                             .padding(.vertical, 8)
-                                            .background(store.theme.surface)
-                                            .foregroundStyle(store.currentChapterIndex > 0 ? store.theme.ink : store.theme.inkMuted.opacity(0.45))
+                                            .background(theme.surface)
+                                            .foregroundStyle(store.currentChapterIndex > 0 ? theme.ink : theme.inkMuted.opacity(0.45))
                                             .clipShape(RoundedRectangle(cornerRadius: 7))
-                                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(store.theme.border, lineWidth: 1))
+                                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(theme.border, lineWidth: 1))
                                     }
                                     .buttonStyle(.plain)
                                     .disabled(store.currentChapterIndex == 0)
@@ -190,7 +212,7 @@ struct ReaderView: View {
 
                                     Text("\(store.currentChapterIndex + 1) / \(max(1, store.activeChapters.count))")
                                         .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(store.theme.inkMuted)
+                                        .foregroundStyle(theme.inkMuted)
 
                                     Spacer()
 
@@ -202,10 +224,10 @@ struct ReaderView: View {
                                         .font(.callout.weight(.medium))
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 8)
-                                        .background(store.theme.surface)
-                                        .foregroundStyle(store.currentChapterIndex + 1 < store.activeChapters.count ? store.theme.ink : store.theme.inkMuted.opacity(0.45))
+                                        .background(theme.surface)
+                                        .foregroundStyle(store.currentChapterIndex + 1 < store.activeChapters.count ? theme.ink : theme.inkMuted.opacity(0.45))
                                         .clipShape(RoundedRectangle(cornerRadius: 7))
-                                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(store.theme.border, lineWidth: 1))
+                                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(theme.border, lineWidth: 1))
                                     }
                                     .buttonStyle(.plain)
                                     .disabled(store.currentChapterIndex + 1 >= store.activeChapters.count)
@@ -213,8 +235,8 @@ struct ReaderView: View {
                                 .padding(.top, 36)
                                 .padding(.bottom, 24)
                             }
-                            .frame(maxWidth: store.columnWidth, alignment: .leading)
-                            .padding(.horizontal, 48)
+                            .frame(maxWidth: contentMaxWidth, alignment: .leading)
+                            .padding(.horizontal, 36)
                             .padding(.top, 56)
                             .padding(.bottom, 48)
                             .frame(maxWidth: .infinity)
@@ -228,17 +250,196 @@ struct ReaderView: View {
                 VStack(spacing: 12) {
                     Text("No book open")
                         .font(store.font.swiftUIFont(size: 20, weight: .semibold))
-                        .foregroundStyle(store.theme.ink)
+                        .foregroundStyle(theme.ink)
                     Button("Open Library") { store.openLibrary() }
                         .buttonStyle(.plain)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 7)
-                        .background(store.theme.accent)
-                        .foregroundStyle(store.theme.accentForeground)
+                        .background(theme.accent)
+                        .foregroundStyle(theme.accentForeground)
                         .clipShape(RoundedRectangle(cornerRadius: 7))
                 }
             }
         }
+    }
+
+    // MARK: - Zen E-Ink Reader (pure page, whisper progress, margin page turns)
+
+    private var zenPageKey: String {
+        "\(store.currentChapterIndex)-\(store.currentPageIndex)"
+    }
+
+    private var bookProgress: Double {
+        let chapters = Double(max(1, store.activeChapters.count))
+        let withinChapter = store.readerPagedMode
+            ? Double(store.currentPageIndex + 1) / Double(max(1, currentPages.count))
+            : 1.0
+        return min(1, max(0, (Double(store.currentChapterIndex) + withinChapter) / chapters))
+    }
+
+    private var zenEInkReader: some View {
+        GeometryReader { geo in
+            let column: CGFloat = ReadingWidthPreset.isFullWidth(store.columnWidth)
+                ? max(560, geo.size.width - 140)
+                : min(max(CGFloat(store.columnWidth), 560), 1080)
+            let sideMargin = max(0, (geo.size.width - column) / 2)
+            ZStack(alignment: .bottom) {
+                theme.paper.ignoresSafeArea()
+
+                if let chapter = currentChapter {
+                    if store.readerPagedMode {
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(alignment: .leading, spacing: store.fontSize * 0.74) {
+                                if let page = activePage {
+                                    ForEach(page.blocks) { block in
+                                        renderBlock(block)
+                                    }
+                                }
+                            }
+                            .frame(maxWidth: column, alignment: .leading)
+                            .padding(.horizontal, 56)
+                            .padding(.top, max(72, geo.size.height * 0.11))
+                            .padding(.bottom, 72)
+                            .frame(maxWidth: .infinity)
+                        }
+                        .id(zenPageKey)
+                        .transition(.opacity)
+
+                        // Click the quiet side margins to turn pages (left = back, right = forward)
+                        HStack(spacing: 0) {
+                            zenTurnZone(
+                                width: max(56, sideMargin),
+                                direction: -1,
+                                enabled: canGoBack
+                            ) { store.previousPage() }
+                            Spacer(minLength: 0)
+                            zenTurnZone(
+                                width: max(56, sideMargin),
+                                direction: 1,
+                                enabled: canGoForward
+                            ) { store.nextPage() }
+                        }
+                    } else {
+                        ScrollViewReader { proxy in
+                            ScrollView(.vertical, showsIndicators: false) {
+                                VStack(alignment: .leading, spacing: store.fontSize * 0.78) {
+                                    Color.clear.frame(height: 0).id("zen-chapter-top")
+
+                                    ForEach(chapter.blocks) { block in
+                                        renderBlock(block)
+                                    }
+
+                                    HStack {
+                                        if store.currentChapterIndex > 0 {
+                                            zenWhisperLink("←  Previous chapter") { store.previousChapter() }
+                                        }
+                                        Spacer()
+                                        if store.currentChapterIndex + 1 < store.activeChapters.count {
+                                            zenWhisperLink("Next chapter  →") { store.nextChapter() }
+                                        }
+                                    }
+                                    .padding(.top, 48)
+                                }
+                                .frame(maxWidth: column, alignment: .leading)
+                                .padding(.horizontal, 56)
+                                .padding(.top, max(72, geo.size.height * 0.11))
+                                .padding(.bottom, 96)
+                                .frame(maxWidth: .infinity)
+                            }
+                            .onChange(of: store.currentChapterIndex) { _, _ in
+                                proxy.scrollTo("zen-chapter-top", anchor: .top)
+                            }
+                        }
+                    }
+
+                    zenProgressWhisper(chapterTitle: chapter.title)
+                }
+            }
+            // A soft crossfade on page turns, like an e-ink partial refresh
+            .animation(.easeInOut(duration: 0.16), value: zenPageKey)
+            .onContinuousHover { phase in
+                var reveal = false
+                if case .active(let location) = phase {
+                    reveal = location.y > geo.size.height - 64
+                }
+                if reveal != zenProgressRevealed {
+                    withAnimation(.easeOut(duration: reveal ? 0.2 : 0.5)) { zenProgressRevealed = reveal }
+                }
+            }
+        }
+    }
+
+    private func zenTurnZone(width: CGFloat, direction: Int, enabled: Bool, action: @escaping () -> Void) -> some View {
+        ZStack {
+            Color.clear
+            if enabled && zenHoveredMargin == direction {
+                Image(systemName: direction < 0 ? "chevron.compact.left" : "chevron.compact.right")
+                    .font(.system(size: 20, weight: .ultraLight))
+                    .foregroundStyle(theme.inkMuted.opacity(0.32))
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: width)
+        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.22)) {
+                if hovering {
+                    zenHoveredMargin = direction
+                } else if zenHoveredMargin == direction {
+                    zenHoveredMargin = 0
+                }
+            }
+        }
+        .onTapGesture {
+            if enabled { action() }
+        }
+    }
+
+    private func zenWhisperLink(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, design: .serif))
+                .tracking(0.4)
+                .foregroundStyle(theme.inkMuted.opacity(0.8))
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Ultra-faint hairline progress at the foot of the page; details whisper in on hover.
+    private func zenProgressWhisper(chapterTitle: String) -> some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Text(chapterTitle)
+                    .lineLimit(1)
+                Text("·")
+                if store.readerPagedMode {
+                    Text("p. \(store.currentPageIndex + 1) of \(max(1, currentPages.count))")
+                    Text("·")
+                } else {
+                    Text("Ch. \(store.currentChapterIndex + 1) of \(max(1, store.activeChapters.count))")
+                    Text("·")
+                }
+                Text("\(Int((bookProgress * 100).rounded()))%")
+            }
+            .font(.system(size: 10.5, design: .serif))
+            .tracking(0.3)
+            .foregroundStyle(theme.inkMuted.opacity(0.8))
+            .frame(maxWidth: 520)
+            .opacity(zenProgressRevealed ? 1 : 0)
+
+            GeometryReader { bar in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(theme.ink.opacity(zenProgressRevealed ? 0.10 : 0.05))
+                    Rectangle()
+                        .fill(theme.ink.opacity(zenProgressRevealed ? 0.34 : 0.14))
+                        .frame(width: bar.size.width * bookProgress)
+                }
+            }
+            .frame(width: 180, height: 1)
+        }
+        .padding(.bottom, 16)
+        .allowsHitTesting(false)
     }
 
     private var canGoBack: Bool {
@@ -291,34 +492,42 @@ struct ReaderView: View {
     @ViewBuilder
     private func renderBlock(_ block: EPUBBlock) -> some View {
         switch block {
-        case .heading(_, let level, let text):
-            Text(text)
-                .font(store.font.swiftUIFont(
-                    size: level == 1 ? store.fontSize * 1.5 : (level == 2 ? store.fontSize * 1.26 : store.fontSize * 1.12),
-                    weight: .bold
-                ))
-                .foregroundStyle(store.theme.ink)
+        case .heading(_, let level, let text, let spans):
+            let headingSize = level == 1 ? store.fontSize * 1.5 : (level == 2 ? store.fontSize * 1.26 : store.fontSize * 1.12)
+            let attr = store.font.attributedString(
+                for: spans.isEmpty ? [EPUBInlineSpan(text: text)] : spans,
+                size: headingSize,
+                baseWeight: .bold,
+                inkColor: theme.ink,
+                linkColor: theme.accent
+            )
+            Text(attr)
                 .padding(.top, level == 1 ? 12 : 6)
                 .padding(.bottom, 4)
                 .textSelection(.enabled)
 
-        case .paragraph(_, let text):
+        case .paragraph(_, let text, let spans):
             let highlighted = store.isTextHighlighted(text)
-            Text(text)
-                .font(store.font.swiftUIFont(size: store.fontSize))
-                .foregroundStyle(store.theme.ink)
+            let attr = store.font.attributedString(
+                for: spans.isEmpty ? [EPUBInlineSpan(text: text)] : spans,
+                size: store.fontSize,
+                inkColor: theme.ink,
+                linkColor: theme.accent
+            )
+            Text(attr)
+                .tracking(zenEInkMode ? 0.12 : 0.04)
                 .lineSpacing(store.fontSize * (store.lineSpacing - 1.0))
                 .padding(.horizontal, highlighted ? 10 : 0)
                 .padding(.vertical, highlighted ? 6 : 0)
                 .background(
                     highlighted
-                        ? RoundedRectangle(cornerRadius: 5).fill(store.theme.accent.opacity(0.15))
+                        ? RoundedRectangle(cornerRadius: 5).fill(theme.accent.opacity(0.15))
                         : nil
                 )
                 .overlay(alignment: .leading) {
                     if highlighted {
                         Rectangle()
-                            .fill(store.theme.accent)
+                            .fill(theme.accent)
                             .frame(width: 2.5)
                     }
                 }
@@ -334,15 +543,21 @@ struct ReaderView: View {
                     }
                 }
 
-        case .quote(_, let text):
+        case .quote(_, let text, let spans):
             let highlighted = store.isTextHighlighted(text)
+            let attr = store.font.attributedString(
+                for: spans.isEmpty ? [EPUBInlineSpan(text: text)] : spans,
+                size: store.fontSize,
+                baseItalic: true,
+                inkColor: theme.inkMuted,
+                linkColor: theme.accent
+            )
             HStack(alignment: .top, spacing: 14) {
                 Rectangle()
-                    .fill(highlighted ? store.theme.accent : store.theme.border)
+                    .fill(highlighted ? theme.accent : theme.border)
                     .frame(width: 2.5)
-                Text(text)
-                    .font(store.font.swiftUIFont(size: store.fontSize).italic())
-                    .foregroundStyle(store.theme.inkMuted)
+                Text(attr)
+                    .tracking(zenEInkMode ? 0.10 : 0.03)
                     .lineSpacing(store.fontSize * (store.lineSpacing - 1.0))
                     .textSelection(.enabled)
             }
@@ -350,7 +565,7 @@ struct ReaderView: View {
             .padding(.vertical, 6)
             .background(
                 highlighted
-                    ? RoundedRectangle(cornerRadius: 5).fill(store.theme.accent.opacity(0.15))
+                    ? RoundedRectangle(cornerRadius: 5).fill(theme.accent.opacity(0.15))
                     : nil
             )
             .contextMenu {
@@ -369,7 +584,7 @@ struct ReaderView: View {
                 Spacer()
                 Text("•  •  •")
                     .font(.caption)
-                    .foregroundStyle(store.theme.inkMuted)
+                    .foregroundStyle(theme.inkMuted)
                 Spacer()
             }
             .padding(.vertical, 10)
@@ -387,6 +602,7 @@ private enum ReaderSidebarSection: String, CaseIterable {
 
 struct ReaderSidebarView: View {
     @Bindable var store: SeekerStore
+    @AppStorage(ZenEInk.storageKey) private var zenEInkMode = false
     @State private var section: ReaderSidebarSection = .contents
 
     var body: some View {
@@ -492,6 +708,39 @@ struct ReaderSidebarView: View {
                     .buttonStyle(ReaderStepButtonStyle(theme: store.theme))
                 }
 
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Width")
+                            .font(.caption2)
+                            .foregroundStyle(store.theme.inkMuted)
+                        Spacer()
+                        Text(ReadingWidthPreset.isFullWidth(store.columnWidth) ? "Full" : "\(Int(store.columnWidth)) px")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(store.theme.inkMuted)
+                    }
+                    HStack(spacing: 4) {
+                        ForEach(ReadingWidthPreset.allCases) { preset in
+                            let isSelected = ReadingWidthPreset.nearest(to: store.columnWidth) == preset
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.14)) {
+                                    store.columnWidth = preset.columnWidth
+                                    store.saveConfig()
+                                }
+                            } label: {
+                                Text(preset.shortName)
+                                    .font(.system(size: 10, weight: isSelected ? .semibold : .regular))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 4)
+                                    .background(isSelected ? store.theme.accent : store.theme.paper)
+                                    .foregroundStyle(isSelected ? store.theme.accentForeground : store.theme.ink)
+                                    .clipShape(RoundedRectangle(cornerRadius: 5))
+                                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(isSelected ? store.theme.accent : store.theme.border, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
                         Text("Warmth")
@@ -507,7 +756,7 @@ struct ReaderSidebarView: View {
                         .onChange(of: store.paperWarmth) { _, _ in store.saveConfig() }
                 }
 
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     ForEach(SeekerTheme.all) { t in
                         let selected = t.id == store.theme.id
                         Button {
@@ -515,7 +764,7 @@ struct ReaderSidebarView: View {
                         } label: {
                             Circle()
                                 .fill(t.paper)
-                                .frame(width: 22, height: 22)
+                                .frame(width: 21, height: 21)
                                 .overlay(
                                     Circle().stroke(selected ? store.theme.accent : t.border, lineWidth: selected ? 2.2 : 1)
                                 )
@@ -524,6 +773,30 @@ struct ReaderSidebarView: View {
                         .help(t.name)
                     }
                 }
+
+                Button {
+                    ZenEInk.prepareEntry(store: store)
+                    withAnimation(ZenEInk.animation) { zenEInkMode = true }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "leaf")
+                            .font(.caption2.weight(.semibold))
+                        Text("Zen E-Ink Mode")
+                            .font(.caption.weight(.medium))
+                        Spacer()
+                        Text("⌥⌘Z")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(store.theme.inkMuted)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(store.theme.paper)
+                    .foregroundStyle(store.theme.ink)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(store.theme.border, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .help("Enter deep, distraction-free Zen E-Ink reading mode (⌥⌘Z)")
             }
             .padding(12)
 

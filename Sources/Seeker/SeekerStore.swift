@@ -2,12 +2,31 @@ import Foundation
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+import SeekerCore
 
 enum SeekerMode: String, Equatable {
     case editor
     case library
     case reader
     case bible
+}
+
+enum LibraryFormatFilter: String, CaseIterable, Identifiable {
+    case all = "All"
+    case epub = "EPUB"
+    case pdf = "PDF"
+    case txt = "TXT"
+
+    var id: String { rawValue }
+
+    func matches(_ book: BookRecord) -> Bool {
+        switch self {
+        case .all: return true
+        case .epub: return book.fileExtension == "epub"
+        case .pdf: return book.fileExtension == "pdf"
+        case .txt: return book.fileExtension == "txt" || book.fileExtension == "md"
+        }
+    }
 }
 
 // MARK: - Mechanical Typewriter & Interactive Book Enums
@@ -153,7 +172,8 @@ final class SeekerStore {
     // Mechanical Typewriter Controls
     var typewriterModel: TypewriterModel = .classic1910s
     var typewriterSoundEnabled: Bool = true
-    var typewriterVolume: Double = 0.75
+    var typewriterHapticsEnabled: Bool = true
+    var typewriterVolume: Double = 0.82
     var typewriterLastKey: String = ""
     var typewriterKeyNonce: Int = 0
     var typewriterCarriageReturnNonce: Int = 0
@@ -168,15 +188,16 @@ final class SeekerStore {
 
     // Theme & E-Ink Display Settings
     var theme: SeekerTheme = .cartaDay
-    var appIcon: AppIconVariant = .flashlightDark
+    var appIcon: AppIconVariant = .lensDark
     var font: SeekerFont = .charter
     var fontSize: Double = 19.0
     var lineSpacing: Double = 1.62
-    var columnWidth: Double = 680.0
+    var columnWidth: Double = 920.0
     var paperWarmth: Double = 0.22
     var paperGrain: Double = 0.45
     var autoSave: Bool = true
     var readerPagedMode: Bool = true
+    var showBibleTab: Bool = true
 
     // Folders
     var notesFolderPath: String = "~/Documents/Seeker/Notes"
@@ -201,7 +222,14 @@ final class SeekerStore {
 
     // E-Reader / Library State
     var books: [BookRecord] = []
+    var bookFolders: [BookFolder] = []
+    var selectedFolderID: String? = nil
     var librarySearchQuery: String = ""
+    var librarySortOrder: LibrarySortOrder = .recent
+    var librarySortAscending: Bool = false
+    var libraryFormatFilter: LibraryFormatFilter = .all
+    var missingLinkedBookIDs: Set<String> = []
+    var showMissingLinkedBooksBanner: Bool = true
     var activeBook: BookRecord? = nil
     var activeChapters: [EPUBChapter] = []
     var currentChapterIndex: Int = 0
@@ -209,9 +237,21 @@ final class SeekerStore {
     var pageTurnAnimationNonce: Int = 0
     var lastTurnDirection: Int = 1 // +1 forward, -1 backward
     var isImportingBook: Bool = false
+    var importProgressText: String? = nil
+    var importProcessedCount: Int = 0
+    var importTotalCount: Int = 0
+    var importFailedCount: Int = 0
+    var lastImportSummary: String? = nil
     var statusMessage: String? = nil
 
     private var autoSaveWorkItem: DispatchWorkItem?
+    private var libraryLoadFailed: Bool = false
+    private var importTask: Task<Void, Never>? = nil
+    private let coverImageCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 250
+        return cache
+    }()
 
     init() {
         applyConfig(SeekerConfig.load())
@@ -226,7 +266,7 @@ final class SeekerStore {
 
     func applyConfig(_ cfg: SeekerConfig) {
         theme = SeekerTheme.find(id: cfg.themeID)
-        appIcon = AppIconVariant(rawValue: cfg.appIconKey) ?? .flashlightDark
+        appIcon = AppIconVariant.find(id: cfg.appIconKey)
         font = SeekerFont(rawValue: cfg.fontKey) ?? .charter
         fontSize = cfg.fontSize
         lineSpacing = cfg.lineSpacing
@@ -239,8 +279,10 @@ final class SeekerStore {
         lastOpenedBookID = cfg.lastOpenedBookID
         typewriterModel = TypewriterModel(rawValue: cfg.typewriterModel) ?? .classic1910s
         typewriterSoundEnabled = cfg.typewriterSoundEnabled
+        typewriterHapticsEnabled = cfg.typewriterHapticsEnabled
         autoSave = cfg.autoSave
         readerPagedMode = cfg.readerPagedMode
+        showBibleTab = cfg.showBibleTab
         appIcon.applyToDock()
     }
 
@@ -260,8 +302,10 @@ final class SeekerStore {
             lastOpenedBookID: lastOpenedBookID,
             typewriterModel: typewriterModel.rawValue,
             typewriterSoundEnabled: typewriterSoundEnabled,
+            typewriterHapticsEnabled: typewriterHapticsEnabled,
             autoSave: autoSave,
-            readerPagedMode: readerPagedMode
+            readerPagedMode: readerPagedMode,
+            showBibleTab: showBibleTab
         )
         cfg.save()
     }
@@ -434,10 +478,18 @@ final class SeekerStore {
         notes = items.sorted { $0.modified > $1.modified }
     }
 
-    func newBlankNote() {
-        if hasUnsavedChanges, activeNoteURL != nil {
-            saveActiveNote()
+    func flushPendingNoteSaveIfNeeded(silent: Bool = true) {
+        autoSaveWorkItem?.cancel()
+        autoSaveWorkItem = nil
+        guard hasUnsavedChanges else { return }
+        let hasContent = !editorText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if activeNoteURL != nil || hasContent {
+            saveActiveNote(silent: silent)
         }
+    }
+
+    func newBlankNote() {
+        flushPendingNoteSaveIfNeeded(silent: true)
         activeNoteURL = nil
         editorText = ""
         hasUnsavedChanges = false
@@ -447,9 +499,7 @@ final class SeekerStore {
     }
 
     func openNote(_ note: NoteItem) {
-        if hasUnsavedChanges, activeNoteURL != nil {
-            saveActiveNote()
-        }
+        flushPendingNoteSaveIfNeeded(silent: true)
         if let content = try? String(contentsOf: note.url, encoding: .utf8) {
             activeNoteURL = note.url
             editorText = content
@@ -463,7 +513,8 @@ final class SeekerStore {
         editorText = newText
         hasUnsavedChanges = true
 
-        guard autoSave, activeNoteURL != nil else { return }
+        let hasContent = !newText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard autoSave, activeNoteURL != nil || hasContent else { return }
         autoSaveWorkItem?.cancel()
         let item = DispatchWorkItem { [weak self] in
             self?.saveActiveNote(silent: true)
@@ -473,6 +524,9 @@ final class SeekerStore {
     }
 
     func saveActiveNote(silent: Bool = false) {
+        autoSaveWorkItem?.cancel()
+        autoSaveWorkItem = nil
+
         if let url = activeNoteURL {
             do {
                 try editorText.write(to: url, atomically: true, encoding: .utf8)
@@ -485,7 +539,7 @@ final class SeekerStore {
             return
         }
 
-        let sanitized = sanitizeFilename(activeNoteTitle)
+        let sanitized = LibraryIndexCodec.sanitizeFilename(activeNoteTitle)
         let baseName = sanitized.isEmpty || sanitized == "Untitled"
             ? "Note-\(Self.fileDateFormatter.string(from: Date()))"
             : sanitized
@@ -508,10 +562,13 @@ final class SeekerStore {
     }
 
     func saveActiveNoteAs() {
+        autoSaveWorkItem?.cancel()
+        autoSaveWorkItem = nil
+
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText, .plainText]
         panel.directoryURL = notesDirectoryURL
-        panel.nameFieldStringValue = "\(sanitizeFilename(activeNoteTitle)).md"
+        panel.nameFieldStringValue = "\(LibraryIndexCodec.sanitizeFilename(activeNoteTitle)).md"
         panel.canCreateDirectories = true
 
         if panel.runModal() == .OK, let url = panel.url {
@@ -533,12 +590,107 @@ final class SeekerStore {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         if panel.runModal() == .OK, let url = panel.url {
-            if let content = try? String(contentsOf: url, encoding: .utf8) {
-                activeNoteURL = url
-                editorText = content
-                hasUnsavedChanges = false
-                mode = .editor
-                editorFocusTrigger += 1
+            openMarkdownFile(at: url)
+        }
+    }
+
+    func openMarkdownFile(at url: URL) {
+        guard let content = (try? String(contentsOf: url, encoding: .utf8))
+            ?? (try? String(contentsOf: url, encoding: .isoLatin1)) else {
+            flashStatus("Could not read \(url.lastPathComponent)")
+            return
+        }
+        flushPendingNoteSaveIfNeeded(silent: true)
+        activeNoteURL = url
+        editorText = content
+        hasUnsavedChanges = false
+        showMarkdownPreview = false
+        mode = .editor
+        editorFocusTrigger += 1
+        flashStatus("Opened \(url.lastPathComponent)")
+    }
+
+    /// Handles files opened from Finder (double-click, Open With, or Dock drag-and-drop).
+    func handleExternalOpenURLs(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+
+        let bookExts: Set<String> = ["epub", "pdf"]
+        let textExts: Set<String> = ["md", "markdown", "txt"]
+
+        var bookURLs: [URL] = []
+        var textURLs: [URL] = []
+
+        for url in urls {
+            let ext = url.pathExtension.lowercased()
+            if bookExts.contains(ext) {
+                bookURLs.append(url)
+            } else if textExts.contains(ext) {
+                textURLs.append(url)
+            }
+        }
+
+        if let firstBookURL = bookURLs.first {
+            openExternalBook(at: firstBookURL)
+            if bookURLs.count > 1 {
+                importBooks(from: Array(bookURLs.dropFirst()), copyFiles: true)
+            }
+            return
+        }
+
+        if let firstTextURL = textURLs.first {
+            openMarkdownFile(at: firstTextURL)
+        }
+    }
+
+    private func openExternalBook(at url: URL) {
+        let targetPath = url.standardizedFileURL.resolvingSymlinksInPath().path
+
+        // 1. If the book is already in the library, open it directly
+        if let existing = books.first(where: { book in
+            let resolvedPath = resolvedBookURL(for: book).standardizedFileURL.resolvingSymlinksInPath().path
+            if resolvedPath == targetPath { return true }
+            if let src = book.sourceFilePath,
+               URL(fileURLWithPath: src).standardizedFileURL.resolvingSymlinksInPath().path == targetPath {
+                return true
+            }
+            if let ext = book.externalFilePath,
+               URL(fileURLWithPath: ext).standardizedFileURL.resolvingSymlinksInPath().path == targetPath {
+                return true
+            }
+            return false
+        }) {
+            openBook(existing)
+            return
+        }
+
+        // 2. Otherwise import into Seeker's library and immediately open in the E-Reader
+        let libDir = libraryDirectoryURL
+        let coversDir = libDir.appendingPathComponent("Covers", isDirectory: true)
+        Task { @MainActor [weak self] in
+            var importedFirst: BookRecord? = nil
+            let captureBatch: @MainActor ([BookRecord], LibraryImportProgress) -> Void = { batch, _ in
+                if importedFirst == nil {
+                    importedFirst = batch.first
+                }
+            }
+            _ = await Task.detached(priority: .userInitiated) {
+                await LibraryImporter.importBatch(
+                    urls: [url],
+                    libraryDir: libDir,
+                    coversDir: coversDir,
+                    copyFiles: true
+                ) { batch, progress in
+                    await captureBatch(batch, progress)
+                }
+            }.value
+
+            guard let self else { return }
+            if let record = importedFirst {
+                self.books.insert(record, at: 0)
+                self.saveLibraryIndex()
+                self.openBook(record)
+            } else {
+                self.flashStatus("Could not open \(url.lastPathComponent)")
             }
         }
     }
@@ -559,6 +711,10 @@ final class SeekerStore {
 
     func deleteNote(_ note: NoteItem) {
         do {
+            if activeNoteURL == note.url {
+                autoSaveWorkItem?.cancel()
+                autoSaveWorkItem = nil
+            }
             try FileManager.default.trashItem(at: note.url, resultingItemURL: nil)
             if activeNoteURL == note.url {
                 activeNoteURL = nil
@@ -582,33 +738,185 @@ final class SeekerStore {
         libraryDirectoryURL.appendingPathComponent("library.json")
     }
 
+    private var libraryFoldersURL: URL {
+        libraryDirectoryURL.appendingPathComponent("folders.json")
+    }
+
     var filteredBooks: [BookRecord] {
-        let q = librarySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return books }
-        return books.filter {
-            $0.title.lowercased().contains(q) || $0.author.lowercased().contains(q)
+        let formatMatched = books.filter { libraryFormatFilter.matches($0) }
+        let folderAndSearchMatched = LibraryOrganizer.filter(
+            formatMatched,
+            folderID: selectedFolderID,
+            searchQuery: librarySearchQuery
+        )
+        return LibraryOrganizer.sort(
+            folderAndSearchMatched,
+            by: librarySortOrder,
+            ascending: librarySortAscending
+        )
+    }
+
+    func setLibrarySortOrder(_ order: LibrarySortOrder) {
+        if librarySortOrder == order {
+            librarySortAscending.toggle()
+        } else {
+            librarySortOrder = order
+            librarySortAscending = order.defaultAscending
         }
+    }
+
+    func bookCount(inFolderID folderID: String?) -> Int {
+        guard let folderID else { return books.count }
+        return books.filter { $0.folderID == folderID }.count
+    }
+
+    @discardableResult
+    func createBookFolder(named name: String) -> BookFolder? {
+        guard let folder = LibraryOrganizer.createFolder(named: name, in: &bookFolders) else { return nil }
+        saveBookFolders()
+        flashStatus("Created folder “\(folder.name)”")
+        return folder
+    }
+
+    func renameBookFolder(id: String, to newName: String) {
+        if LibraryOrganizer.renameFolder(id: id, to: newName, in: &bookFolders) {
+            saveBookFolders()
+            flashStatus("Renamed folder")
+        }
+    }
+
+    func deleteBookFolder(id: String) {
+        let name = bookFolders.first(where: { $0.id == id })?.name ?? "folder"
+        LibraryOrganizer.deleteFolder(id: id, from: &bookFolders, clearingBooks: &books)
+        if selectedFolderID == id {
+            selectedFolderID = nil
+        }
+        saveBookFolders()
+        saveLibraryIndex()
+        flashStatus("Deleted “\(name)”")
+    }
+
+    func moveBook(_ book: BookRecord, toFolderID folderID: String?) {
+        moveBook(id: book.id, toFolderID: folderID)
+    }
+
+    func moveBook(id bookID: String, toFolderID folderID: String?) {
+        guard let idx = books.firstIndex(where: { $0.id == bookID }) else { return }
+        if books[idx].folderID == folderID { return }
+        LibraryOrganizer.assignBook(id: bookID, toFolderID: folderID, in: &books)
+        if activeBook?.id == bookID {
+            activeBook?.folderID = folderID
+        }
+        saveLibraryIndex()
+        if let folderID, let folder = bookFolders.first(where: { $0.id == folderID }) {
+            flashStatus("Moved to “\(folder.name)”")
+        } else {
+            flashStatus("Removed from folder")
+        }
+    }
+
+    private func saveBookFolders() {
+        try? LibraryOrganizer.saveFolders(bookFolders, to: libraryFoldersURL)
+    }
+
+    var missingLinkedBooks: [BookRecord] {
+        guard !missingLinkedBookIDs.isEmpty else { return [] }
+        return books.filter { missingLinkedBookIDs.contains($0.id) }
+    }
+
+    var missingLinkedBookCount: Int {
+        missingLinkedBooks.count
+    }
+
+    func refreshMissingLinkedBooks(revealBannerIfFound: Bool = true) {
+        let scopePath: String? = linkedBooksFolderPath.isEmpty ? nil : linkedBooksFolderPath
+        let missing = LibraryImporter.findMissingLinkedBooks(in: books, linkedFolderPath: scopePath)
+        let newIDs = Set(missing.map(\.id))
+        missingLinkedBookIDs = newIDs
+        if revealBannerIfFound && !newIDs.isEmpty {
+            showMissingLinkedBooksBanner = true
+        }
+    }
+
+    func dismissMissingLinkedBooksBanner() {
+        showMissingLinkedBooksBanner = false
+    }
+
+    func removeMissingLinkedBooks() {
+        let toRemove = missingLinkedBooks
+        guard !toRemove.isEmpty else {
+            missingLinkedBookIDs = []
+            return
+        }
+
+        let idsToRemove = Set(toRemove.map(\.id))
+        var activeCleared = false
+        var lastOpenedCleared = false
+
+        for book in toRemove {
+            if let cover = book.coverFileName {
+                coverImageCache.removeObject(forKey: cover as NSString)
+                try? FileManager.default.removeItem(at: libraryDirectoryURL.appendingPathComponent("Covers/\(cover)"))
+            }
+            if activeBook?.id == book.id {
+                activeCleared = true
+            }
+            if lastOpenedBookID == book.id {
+                lastOpenedCleared = true
+            }
+        }
+
+        books = LibraryImporter.removingBooks(withIDs: idsToRemove, from: books)
+        missingLinkedBookIDs.subtract(idsToRemove)
+
+        if activeCleared {
+            activeBook = nil
+            activeChapters = []
+            if mode == .reader { mode = .library }
+        }
+        if lastOpenedCleared {
+            lastOpenedBookID = ""
+            saveConfig()
+        }
+
+        saveLibraryIndex()
+        let word = toRemove.count == 1 ? "book" : "books"
+        flashStatus("Removed \(toRemove.count) missing \(word)")
     }
 
     func loadLibrary() {
-        guard let data = try? Data(contentsOf: libraryIndexURL),
-              let decoded = try? JSONDecoder().decode([BookRecord].self, from: data) else {
+        bookFolders = LibraryOrganizer.loadFolders(from: libraryFoldersURL)
+        switch LibraryIndexCodec.load(from: libraryIndexURL) {
+        case .loaded(let decoded):
+            libraryLoadFailed = false
+            books = decoded.sorted { ($0.lastOpened ?? $0.dateAdded) > ($1.lastOpened ?? $1.dateAdded) }
+        case .missing:
+            libraryLoadFailed = false
             books = []
-            return
+        case .corrupted(let backupURL, _):
+            libraryLoadFailed = true
+            books = []
+            let backupName = backupURL?.lastPathComponent ?? "disk"
+            flashStatus("Library index corrupted — backed up to \(backupName)")
         }
-        books = decoded.sorted { ($0.lastOpened ?? $0.dateAdded) > ($1.lastOpened ?? $1.dateAdded) }
     }
 
     func saveLibraryIndex() {
-        if let data = try? JSONEncoder().encode(books) {
-            try? data.write(to: libraryIndexURL, options: .atomic)
-        }
+        if libraryLoadFailed && books.isEmpty { return }
+        if !books.isEmpty { libraryLoadFailed = false }
+        try? LibraryIndexCodec.save(books, to: libraryIndexURL)
     }
 
     func coverImage(for book: BookRecord) -> NSImage? {
         guard let name = book.coverFileName else { return nil }
+        let key = name as NSString
+        if let cached = coverImageCache.object(forKey: key) {
+            return cached
+        }
         let url = libraryDirectoryURL.appendingPathComponent("Covers/\(name)")
-        return NSImage(contentsOf: url)
+        guard let img = NSImage(contentsOf: url) else { return nil }
+        coverImageCache.setObject(img, forKey: key)
+        return img
     }
 
     func resolvedBookURL(for book: BookRecord) -> URL {
@@ -627,6 +935,8 @@ final class SeekerStore {
         panel.allowsMultipleSelection = true
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
+        panel.resolvesAliases = true
+        panel.prompt = "Add"
         panel.message = "Select e-books (EPUB, PDF, TXT, MD) or a folder of books"
 
         if panel.runModal() == .OK {
@@ -638,11 +948,13 @@ final class SeekerStore {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
+        panel.allowsMultipleSelection = true
+        panel.resolvesAliases = true
+        panel.prompt = "Import Folder"
         panel.message = "Choose a folder to import e-books from"
 
-        if panel.runModal() == .OK, let folder = panel.url {
-            importBooks(from: [folder], copyFiles: true)
+        if panel.runModal() == .OK, !panel.urls.isEmpty {
+            importBooks(from: panel.urls, copyFiles: true)
         }
     }
 
@@ -651,6 +963,8 @@ final class SeekerStore {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
+        panel.resolvesAliases = true
+        panel.prompt = "Link Folder"
         panel.message = "Link your e-book folder — Seeker will automatically populate & sync your library"
 
         if panel.runModal() == .OK, let folder = panel.url {
@@ -662,6 +976,7 @@ final class SeekerStore {
 
     func unlinkBooksFolder() {
         linkedBooksFolderPath = ""
+        missingLinkedBookIDs = []
         saveConfig()
         flashStatus("Unlinked e-book folder")
     }
@@ -674,163 +989,138 @@ final class SeekerStore {
             if !silent { flashStatus("Linked folder not found") }
             return
         }
+        refreshMissingLinkedBooks(revealBannerIfFound: true)
         importBooks(from: [folderURL], copyFiles: false, silentIfNoNew: silent)
     }
 
-    private static let supportedBookExtensions: Set<String> = ["epub", "pdf", "txt", "md"]
+    func cancelBookImport() {
+        importTask?.cancel()
+        importProgressText = "Cancelling import…"
+    }
 
-    private func collectBookURLs(from urls: [URL]) -> [URL] {
-        let fm = FileManager.default
-        var results: [URL] = []
-        for url in urls {
-            var isDir: ObjCBool = false
-            guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { continue }
-            if isDir.boolValue {
-                if let enumerator = fm.enumerator(
-                    at: url,
-                    includingPropertiesForKeys: [.isRegularFileKey],
-                    options: [.skipsHiddenFiles, .skipsPackageDescendants]
-                ) {
-                    for case let fileURL as URL in enumerator {
-                        if Self.supportedBookExtensions.contains(fileURL.pathExtension.lowercased()) {
-                            results.append(fileURL)
-                        }
-                    }
-                }
-            } else if Self.supportedBookExtensions.contains(url.pathExtension.lowercased()) {
-                results.append(url)
-            }
-        }
-        return results
+    func dismissImportSummary() {
+        lastImportSummary = nil
     }
 
     func importBooks(from urls: [URL], copyFiles: Bool = true, silentIfNoNew: Bool = false) {
-        let validURLs = collectBookURLs(from: urls)
-        guard !validURLs.isEmpty else {
-            if !silentIfNoNew { flashStatus("No supported books (EPUB, PDF, TXT, MD) found") }
-            return
-        }
-
-        // Skip already-linked paths to prevent duplicates
-        let existingExternalPaths = Set(books.compactMap(\.externalFilePath))
-        let filteredURLs = copyFiles
-            ? validURLs
-            : validURLs.filter { !existingExternalPaths.contains($0.path) }
-
-        guard !filteredURLs.isEmpty else {
-            if !silentIfNoNew { flashStatus("Library is already up to date") }
+        guard !urls.isEmpty else { return }
+        if isImportingBook {
+            if !silentIfNoNew {
+                flashStatus("Library import is already in progress")
+            }
             return
         }
 
         isImportingBook = true
+        importProcessedCount = 0
+        importTotalCount = 0
+        importFailedCount = 0
+        importProgressText = "Scanning folder…"
+        if !silentIfNoNew {
+            lastImportSummary = nil
+        }
+
+        let existingSnapshot = books
         let libDir = libraryDirectoryURL
         let coversDir = libDir.appendingPathComponent("Covers", isDirectory: true)
-        try? FileManager.default.createDirectory(at: coversDir, withIntermediateDirectories: true)
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            var added: [BookRecord] = []
-            for sourceURL in filteredURLs {
-                let id = UUID().uuidString
-                let ext = sourceURL.pathExtension.lowercased()
-                let destFileName = "\(id).\(ext)"
-                let readURL: URL
-                let externalPath: String?
+        importTask = Task { @MainActor [weak self] in
+            // 1. Recursive discovery off the main thread
+            let discovered = await Task.detached(priority: .userInitiated) {
+                LibraryImporter.discoverBookURLs(from: urls)
+            }.value
 
-                do {
-                    if copyFiles {
-                        let destURL = libDir.appendingPathComponent(destFileName)
-                        try FileManager.default.copyItem(at: sourceURL, to: destURL)
-                        readURL = destURL
-                        externalPath = nil
-                    } else {
-                        readURL = sourceURL
-                        externalPath = sourceURL.path
-                    }
+            guard let self else { return }
 
-                    if ext == "epub" {
-                        let parsed = try EPUBParser.parse(epubURL: readURL)
-                        var coverFileName: String? = nil
-                        if let coverData = parsed.coverImageData {
-                            let cName = "\(id).img"
-                            try? coverData.write(to: coversDir.appendingPathComponent(cName))
-                            coverFileName = cName
-                        }
-                        added.append(BookRecord(
-                            id: id,
-                            title: parsed.title,
-                            author: parsed.author,
-                            epubFileName: destFileName,
-                            externalFilePath: externalPath,
-                            coverFileName: coverFileName,
-                            dateAdded: Date(),
-                            lastOpened: nil,
-                            currentChapterIndex: 0,
-                            currentPageIndex: 0,
-                            totalChapters: max(1, parsed.chapters.count),
-                            scrollFraction: 0.0,
-                            bookmarks: [],
-                            highlights: []
-                        ))
-                    } else if ext == "pdf" {
-                        let parsed = try PDFBookParser.parse(pdfURL: readURL)
-                        var coverFileName: String? = nil
-                        if let coverData = parsed.coverImageData {
-                            let cName = "\(id).png"
-                            try? coverData.write(to: coversDir.appendingPathComponent(cName))
-                            coverFileName = cName
-                        }
-                        added.append(BookRecord(
-                            id: id,
-                            title: parsed.title,
-                            author: parsed.author,
-                            epubFileName: destFileName,
-                            externalFilePath: externalPath,
-                            coverFileName: coverFileName,
-                            dateAdded: Date(),
-                            lastOpened: nil,
-                            currentChapterIndex: 0,
-                            currentPageIndex: 0,
-                            totalChapters: max(1, parsed.chapters.count),
-                            scrollFraction: 0.0,
-                            bookmarks: [],
-                            highlights: []
-                        ))
-                    } else {
-                        let title = sourceURL.deletingPathExtension().lastPathComponent
-                        added.append(BookRecord(
-                            id: id,
-                            title: title,
-                            author: ext == "md" ? "Markdown Document" : "Text Document",
-                            epubFileName: destFileName,
-                            externalFilePath: externalPath,
-                            coverFileName: nil,
-                            dateAdded: Date(),
-                            lastOpened: nil,
-                            currentChapterIndex: 0,
-                            currentPageIndex: 0,
-                            totalChapters: 1,
-                            scrollFraction: 0.0,
-                            bookmarks: [],
-                            highlights: []
-                        ))
-                    }
-                } catch {
-                    continue
+            if Task.isCancelled {
+                self.isImportingBook = false
+                self.importProgressText = nil
+                self.importTask = nil
+                return
+            }
+
+            guard !discovered.isEmpty else {
+                self.isImportingBook = false
+                self.importProgressText = nil
+                self.importTask = nil
+                if !silentIfNoNew {
+                    self.flashStatus("No supported books (EPUB, PDF, TXT, MD) found")
+                }
+                return
+            }
+
+            let filteredURLs = LibraryImporter.filterNewURLs(discovered, existingBooks: existingSnapshot)
+            guard !filteredURLs.isEmpty else {
+                self.isImportingBook = false
+                self.importProgressText = nil
+                self.importTask = nil
+                if !silentIfNoNew {
+                    self.flashStatus("Library is already up to date")
+                }
+                return
+            }
+
+            self.importTotalCount = filteredURLs.count
+            self.importProgressText = "Importing 0 / \(filteredURLs.count) \(filteredURLs.count == 1 ? "book" : "books")…"
+
+            let applyBatch: @MainActor ([BookRecord], LibraryImportProgress) -> Void = { [weak self] batch, progress in
+                guard let self else { return }
+                if !batch.isEmpty {
+                    self.books.insert(contentsOf: batch, at: 0)
+                    self.saveLibraryIndex()
+                }
+                self.importProcessedCount = progress.processed
+                self.importTotalCount = progress.total
+                self.importFailedCount = progress.failedCount
+                let bookWord = progress.total == 1 ? "book" : "books"
+                if progress.failedCount > 0 {
+                    self.importProgressText = "Importing \(progress.processed) / \(progress.total) \(bookWord)… (\(progress.failedCount) skipped)"
+                } else {
+                    self.importProgressText = "Importing \(progress.processed) / \(progress.total) \(bookWord)…"
                 }
             }
 
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.isImportingBook = false
-                if !added.isEmpty {
-                    self.books.insert(contentsOf: added, at: 0)
-                    self.saveLibraryIndex()
-                    if !silentIfNoNew {
-                        self.flashStatus("Added \(added.count) \(added.count == 1 ? "book" : "books")")
-                    }
-                } else if !silentIfNoNew {
-                    self.flashStatus("Could not import selected files")
+            // 2. Bounded-concurrency batch import off the main thread
+            let result = await Task.detached(priority: .userInitiated) {
+                await LibraryImporter.importBatch(
+                    urls: filteredURLs,
+                    libraryDir: libDir,
+                    coversDir: coversDir,
+                    copyFiles: copyFiles
+                ) { batch, progress in
+                    await applyBatch(batch, progress)
                 }
+            }.value
+
+            self.isImportingBook = false
+            self.importProgressText = nil
+            self.importTask = nil
+
+            if result.importedCount > 0 {
+                self.saveLibraryIndex()
+            }
+
+            let bookWord = result.importedCount == 1 ? "book" : "books"
+            let skippedWord = result.failedCount == 1 ? "file" : "files"
+            let summary: String?
+            if result.wasCancelled {
+                summary = result.importedCount > 0
+                    ? "Import cancelled — added \(result.importedCount) \(bookWord)"
+                    : "Import cancelled"
+            } else if result.importedCount > 0 && result.failedCount > 0 {
+                summary = "Added \(result.importedCount) \(bookWord) (\(result.failedCount) unreadable \(skippedWord) skipped)"
+                self.lastImportSummary = summary
+            } else if result.importedCount > 0 {
+                summary = "Added \(result.importedCount) \(bookWord)"
+            } else if result.failedCount > 0 {
+                summary = "Could not import \(result.failedCount) \(skippedWord)"
+                self.lastImportSummary = summary
+            } else {
+                summary = nil
+            }
+
+            if let summary, !silentIfNoNew || result.failedCount > 0 {
+                self.flashStatus(summary, duration: result.failedCount > 0 ? 4.5 : 2.5)
             }
         }
     }
@@ -838,6 +1128,10 @@ final class SeekerStore {
     func openBook(_ book: BookRecord) {
         let fileURL = resolvedBookURL(for: book)
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            if let extPath = book.externalFilePath, !extPath.isEmpty {
+                missingLinkedBookIDs.insert(book.id)
+                showMissingLinkedBooksBanner = true
+            }
             flashStatus("Book file missing from library")
             return
         }
@@ -933,9 +1227,9 @@ final class SeekerStore {
         for block in chapter.blocks {
             let weight: Int
             switch block {
-            case .heading(_, _, let t): weight = t.count + 160
-            case .paragraph(_, let t): weight = t.count + 70
-            case .quote(_, let t): weight = t.count + 90
+            case .heading(_, _, let t, _): weight = t.count + 160
+            case .paragraph(_, let t, _): weight = t.count + 70
+            case .quote(_, let t, _): weight = t.count + 90
             case .divider: weight = 80
             }
 
@@ -944,7 +1238,7 @@ final class SeekerStore {
             }
 
             // If a single massive paragraph exceeds budget, split gently on sentences
-            if case .paragraph(let id, let text) = block, text.count > charBudget + 260 {
+            if case .paragraph(let id, let text, _) = block, text.count > charBudget + 260 {
                 let chunks = splitLongParagraph(text, maxChars: charBudget)
                 for (ci, chunk) in chunks.enumerated() {
                     if !currentBlocks.isEmpty && currentChars + chunk.count > charBudget {
@@ -1123,7 +1417,7 @@ final class SeekerStore {
     private func firstTextSnippet(in blocks: [EPUBBlock]) -> String {
         for b in blocks {
             switch b {
-            case .heading(_, _, let t), .paragraph(_, let t), .quote(_, let t):
+            case .heading(_, _, let t, _), .paragraph(_, let t, _), .quote(_, let t, _):
                 let clean = t.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !clean.isEmpty { return String(clean.prefix(70)) }
             case .divider:
@@ -1140,9 +1434,11 @@ final class SeekerStore {
             try? FileManager.default.removeItem(at: epubURL)
         }
         if let cover = book.coverFileName {
+            coverImageCache.removeObject(forKey: cover as NSString)
             try? FileManager.default.removeItem(at: libraryDirectoryURL.appendingPathComponent("Covers/\(cover)"))
         }
         books.removeAll { $0.id == book.id }
+        missingLinkedBookIDs.remove(book.id)
         if activeBook?.id == book.id {
             activeBook = nil
             activeChapters = []
@@ -1255,9 +1551,17 @@ final class SeekerStore {
             md.append("")
         }
 
+        flushPendingNoteSaveIfNeeded(silent: true)
+
         let content = md.joined(separator: "\n")
-        let baseName = sanitizeFilename("\(book.title) — Reading Notes")
-        let target = notesDirectoryURL.appendingPathComponent("\(baseName).md")
+        let sanitized = LibraryIndexCodec.sanitizeFilename("\(book.title) — Reading Notes")
+        let baseName = sanitized.isEmpty ? "Reading Notes" : sanitized
+        var target = notesDirectoryURL.appendingPathComponent("\(baseName).md")
+        var counter = 2
+        while FileManager.default.fileExists(atPath: target.path) {
+            target = notesDirectoryURL.appendingPathComponent("\(baseName) \(counter).md")
+            counter += 1
+        }
 
         do {
             try content.write(to: target, atomically: true, encoding: .utf8)
@@ -1287,7 +1591,7 @@ final class SeekerStore {
                 for block in page.blocks {
                     let text: String
                     switch block {
-                    case .heading(_, _, let t), .paragraph(_, let t), .quote(_, let t):
+                    case .heading(_, _, let t, _), .paragraph(_, let t, _), .quote(_, let t, _):
                         text = t
                     case .divider:
                         continue
@@ -1315,20 +1619,13 @@ final class SeekerStore {
 
     // MARK: - Helpers
 
-    func flashStatus(_ message: String) {
+    func flashStatus(_ message: String, duration: TimeInterval = 2.2) {
         statusMessage = message
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
             if self?.statusMessage == message {
                 self?.statusMessage = nil
             }
         }
-    }
-
-    private func sanitizeFilename(_ raw: String) -> String {
-        let invalid = CharacterSet(charactersIn: "/:\\?%*|\"<>")
-        let cleaned = raw.components(separatedBy: invalid).joined(separator: "-")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return String(cleaned.prefix(64))
     }
 
     private static let fileDateFormatter: DateFormatter = {
