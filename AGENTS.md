@@ -7,9 +7,10 @@
 
 ## Tech Stack & Build
 - **Language / Frameworks:** Native Swift 5.9+, SwiftUI + AppKit + PDFKit + AVFoundation (`@Observable`, macOS 14+).
-- **Build & Run:** `swift run` from `~/Projects/Seeker` (or `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk swift run` on standalone macOS 27 Command Line Tools if `SwiftUIMacros` fails).
-- **Bundle `.app`:** `./Scripts/build-app.sh 0.2.0-alpha` (outputs `dist/Seeker.app` and release zip).
-- **Files (`Sources/Seeker/`):**
+- **Build & Test:** `swift run` / `swift test` from `~/Projects/Seeker` on macOS (or `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk swift run` on standalone macOS 27 Command Line Tools if `SwiftUIMacros` fails). GitHub Actions (`.github/workflows/ci.yml`) runs `swift build` and `swift test` on `macos-latest` on every push to `main` and PR.
+- **Bundle `.app`:** `./Scripts/build-app.sh` (outputs `dist/Seeker.app` and release zip; current status: `v0.3.0-beta`).
+- **Targets & Files (`Sources/SeekerCore/`, `Sources/Seeker/`, `Tests/SeekerTests/`):**
+  - `SeekerCore/` — Reusable core logic (`BibleAPICodec`, `Config`, `EPUBParser`, `LibraryIndexCodec`, `LibraryOrganizer`, `MarkdownListHelper`) covered by Swift Testing suites in `Tests/SeekerTests/`
   - `SeekerApp.swift` — App entry point, commands, minimal corner HUD + bottom-center Bible tab
   - `SeekerStore.swift` — App state, notes/library management, linked e-book folder sync, highlights, Markdown export, in-book search, last-opened book restoration
   - `Config.swift` — Ghostty-style config (`~/.config/seeker/config`) with live reload
@@ -25,5 +26,5 @@
   - `SettingsView.swift` — Typography, e-ink surface, and app icon settings
 
 ## Planned Next Steps
-- Unit tests (`Tests/`) for `EPUBParser`, `PDFBookParser`, `BibleStore`, and `Config`.
+- Expand Swift Testing coverage (`Tests/SeekerTests/`) for `PDFBookParser` and Bible offline cache edge cases.
 - Apple Developer signing & notarization + Homebrew Cask (`brew install --cask seeker`).
