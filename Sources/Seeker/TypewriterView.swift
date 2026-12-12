@@ -69,7 +69,7 @@ enum TypewriterMachineMode: String, CaseIterable, Identifiable {
     }
 
     var asSeekerTheme: SeekerTheme {
-        seekerTheme(ribbon: .black, phosphor: .falloutAmber)
+        seekerTheme(ribbon: .black, phosphor: .p3Amber)
     }
 
     func seekerTheme(ribbon: TypewriterRibbonColor, phosphor: TerminalPhosphorPreset) -> SeekerTheme {
@@ -150,7 +150,7 @@ enum TypewriterRibbonColor: String, CaseIterable, Identifiable {
 // MARK: - CRT Terminal Phosphor Presets (High Legibility, Low Eye Strain)
 
 enum TerminalPhosphorPreset: String, CaseIterable, Identifiable {
-    case falloutAmber = "falloutAmber"
+    case p3Amber = "p3Amber"
     case p31Green = "p31Green"
     case p1PaperWhite = "p1PaperWhite"
 
@@ -158,7 +158,7 @@ enum TerminalPhosphorPreset: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .falloutAmber: return "Fallout Amber"
+        case .p3Amber: return "P3 Amber"
         case .p31Green: return "P31 Green"
         case .p1PaperWhite: return "P1 Paper-White"
         }
@@ -166,7 +166,7 @@ enum TerminalPhosphorPreset: String, CaseIterable, Identifiable {
 
     var shortTitle: String {
         switch self {
-        case .falloutAmber: return "AMBER"
+        case .p3Amber: return "AMBER"
         case .p31Green: return "P31"
         case .p1PaperWhite: return "WHITE"
         }
@@ -174,7 +174,7 @@ enum TerminalPhosphorPreset: String, CaseIterable, Identifiable {
 
     var headerCode: String {
         switch self {
-        case .falloutAmber: return "AMBER PHOSPHOR"
+        case .p3Amber: return "AMBER PHOSPHOR"
         case .p31Green: return "P31 GREEN PHOSPHOR"
         case .p1PaperWhite: return "P1 PAPER-WHITE"
         }
@@ -182,7 +182,7 @@ enum TerminalPhosphorPreset: String, CaseIterable, Identifiable {
 
     var bgHex: String {
         switch self {
-        case .falloutAmber: return "#0D0A06"
+        case .p3Amber: return "#0D0A06"
         case .p31Green: return "#070D08"
         case .p1PaperWhite: return "#0D0E10"
         }
@@ -190,7 +190,7 @@ enum TerminalPhosphorPreset: String, CaseIterable, Identifiable {
 
     var inkHex: String {
         switch self {
-        case .falloutAmber: return "#FFB000"
+        case .p3Amber: return "#FFB000"
         case .p31Green: return "#4AF668"
         case .p1PaperWhite: return "#E8E6DC"
         }
@@ -198,7 +198,7 @@ enum TerminalPhosphorPreset: String, CaseIterable, Identifiable {
 
     var inkMutedHex: String {
         switch self {
-        case .falloutAmber: return "#A86E1A"
+        case .p3Amber: return "#A86E1A"
         case .p31Green: return "#2F8C45"
         case .p1PaperWhite: return "#8E928C"
         }
@@ -211,7 +211,7 @@ enum TerminalPhosphorPreset: String, CaseIterable, Identifiable {
 
     var pillBgColor: Color {
         switch self {
-        case .falloutAmber: return Color(hex: "#151008")
+        case .p3Amber: return Color(hex: "#151008")
         case .p31Green: return Color(hex: "#0C150E")
         case .p1PaperWhite: return Color(hex: "#15171B")
         }
@@ -219,7 +219,7 @@ enum TerminalPhosphorPreset: String, CaseIterable, Identifiable {
 
     var bloomColors: [Color] {
         switch self {
-        case .falloutAmber:
+        case .p3Amber:
             return [
                 Color(hex: "#211608").opacity(0.65),
                 Color(hex: "#120D06").opacity(0.45),
@@ -242,7 +242,7 @@ enum TerminalPhosphorPreset: String, CaseIterable, Identifiable {
 
     var asSeekerTheme: SeekerTheme {
         switch self {
-        case .falloutAmber:
+        case .p3Amber:
             return SeekerTheme(
                 id: "typewriter-terminal-\(rawValue)",
                 name: displayName,
@@ -1244,7 +1244,7 @@ struct TypewriterView: View {
     @AppStorage("seeker.typewriter.crtScanlines") private var crtScanlinesEnabled: Bool = true
     @AppStorage("seeker.typewriter.platenLock") private var platenLockEnabled: Bool = false
     @AppStorage("seeker.typewriter.ribbonColor") private var storedRibbonColor: String = TypewriterRibbonColor.black.rawValue
-    @AppStorage("seeker.typewriter.crtPhosphor") private var storedCRTPhosphor: String = TerminalPhosphorPreset.falloutAmber.rawValue
+    @AppStorage("seeker.typewriter.crtPhosphor") private var storedCRTPhosphor: String = TerminalPhosphorPreset.p3Amber.rawValue
 
     @State private var paperBounceOffset: CGFloat = 0
     @State private var activeKeyFlash: String = ""
@@ -1277,7 +1277,7 @@ struct TypewriterView: View {
     }
 
     private var activePhosphor: TerminalPhosphorPreset {
-        TerminalPhosphorPreset(rawValue: storedCRTPhosphor) ?? .falloutAmber
+        TerminalPhosphorPreset(rawValue: storedCRTPhosphor) ?? .p3Amber
     }
 
     private var activeTheme: SeekerTheme {
@@ -2430,7 +2430,7 @@ struct TypewriterView: View {
         }
     }
 
-    // MARK: - Mode 3: CRT Terminal (Fallout Amber / P31 Green / P1 Paper-White, Ultra-Legible)
+    // MARK: - Mode 3: CRT Terminal (P3 Amber / P31 Green / P1 Paper-White, Ultra-Legible)
 
     private var amberTerminalStage: some View {
         let phosphor = activePhosphor

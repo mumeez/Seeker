@@ -5,13 +5,13 @@
 <h1 align="center">Seeker</h1>
 
 <p align="center">
-  <strong>A calm, native macOS Markdown writer, mechanical typewriter, EPUB/PDF e-reader, and heirloom leather study Bible crafted to feel as close to an e-ink display as a laptop screen can get.</strong>
+  <strong>A calm, native Markdown writer, CRT phosphor terminal, EPUB/PDF e-reader, and heirloom leather study Bible crafted to feel as close to an e-ink display as a laptop screen can get — natively built for macOS and Linux.</strong>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-v0.3.0--beta-E89D3C?style=flat-square&labelColor=1B1C1A" alt="Beta Status" />
-  <img src="https://img.shields.io/badge/platform-macOS%2014%2B-2EC4B6?style=flat-square&labelColor=1B1C1A" alt="macOS 14+" />
-  <img src="https://img.shields.io/badge/swift-5.9%2B-orange?style=flat-square&labelColor=1B1C1A" alt="Swift 5.9+" />
+  <img src="https://img.shields.io/badge/status-v0.4.0--beta-E89D3C?style=flat-square&labelColor=1B1C1A" alt="Beta Status" />
+  <img src="https://img.shields.io/badge/macOS-14%2B%20SwiftUI-2EC4B6?style=flat-square&labelColor=1B1C1A" alt="macOS 14+" />
+  <img src="https://img.shields.io/badge/Linux-Qt%206%20%2F%20C%2B%2B17-60A5FA?style=flat-square&labelColor=1B1C1A" alt="Linux Qt 6 / C++17" />
   <img src="https://img.shields.io/badge/built%20with-Gemini%20Neon-A855F7?style=flat-square&labelColor=1B1C1A" alt="Built with Gemini Neon" />
   <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square&labelColor=1B1C1A" alt="MIT License" />
 </p>
@@ -32,13 +32,13 @@
 
 Most Markdown editors feel like IDEs, and most desktop e-readers feel harsh and glossy on an LCD screen. **Seeker** is built as a quiet, paper-like sanctuary for reading and writing — combining a distraction-free Markdown notebook with a native EPUB library in one lightweight macOS app.
 
-Built as a sibling app to [**Diver**](https://github.com/mumeez/Diver) using **100% native Swift / SwiftUI + AppKit**:
+Built as a sibling app to [**Diver**](https://github.com/mumeez/Diver) using **100% native platform stacks** — **Swift / SwiftUI + AppKit** on macOS and **C++17 / Qt 6 Quick + GLSL Shaders** on Linux (`linux/`):
 
-- **Zero Electron, zero web views** — instant startup and crisp native typography.
+- **Zero Electron, zero web views** — instant startup and crisp native typography on both macOS and Linux.
 - **Authentic e-ink surface** — calibrated matte paper palettes, procedural micro-paper diffuser grain, and a Kindle/Kobo-style **Frontlight Warmth** slider.
-- **Calm, minimal chrome** — opens straight into a blank page with quiet corner controls, full keyboard shortcuts, and a Ghostty-style config file at `~/.config/seeker/config`.
+- **Calm, minimal chrome** — opens straight into a focused page with quiet controls, full keyboard shortcuts, a Command Palette (Linux `Ctrl+P`), and a shared Ghostty-style config file at `~/.config/seeker/config` + `~/Documents/Seeker/` data directory across macOS and Linux.
 
-> **Note:** Seeker is currently in **Beta (`v0.3.0-beta`)**. Core Markdown writing, Mechanical Typewriter Mode, EPUB/PDF reading, Virtual Bible Mode, highlights/export, and live config reloading are ready for daily testing — feedback and ideas are very welcome!
+> **Note:** Seeker is currently in **Beta (`v0.4.0-beta`)** with native **macOS** (`Sources/`) and **Linux / Omarchy** (`linux/`) implementations sharing one config and data layout. Feedback and ideas are very welcome!
 
 ---
 
@@ -58,11 +58,12 @@ Built as a sibling app to [**Diver**](https://github.com/mumeez/Diver) using **1
   - **Bottom-left (`⌘,`):** Persistent Settings Gear.
 - Built-in Markdown shortcuts for bold/italic, links, task checkboxes (`-[]`, `-[ ]`, or clickable `- [ ]`), full-content note search, list indentation, and live rendered preview (`⌘⇧P`), with automatic saving to `~/Documents/Seeker/Notes`.
 
-### Mechanical Typewriter Mode (`⌘⇧W`)
-- **Two Classic Machines:**
-  - **1910s Classic Black:** Glossy cast-iron body, gold pinstripe & badge, chrome platen & paper bail, round glass-rimmed mechanical keys, and cream bond paper.
-  - **1980s Retro Cream:** Classic 1984 Mac / Wheelwriter-inspired putty shell with retro rainbow badge, green phosphor LCD status strip (`READY LN / COL`), and sculpted keycaps with orange Return key.
-- **Tactile Audio & Motion:** Procedural `AVAudioEngine` sound synthesizer (mechanical key clacks, spacebar thump, right-margin bell **DING!**, and carriage return bell + ratchet zip) with live key-strike animation and paper-feed bounce.
+### Virtual CRT Terminal & Mechanical Typewriter Modes (`⌘⇧W` / `Ctrl+1`)
+- **Virtual CRT Phosphor Terminal (macOS & Flagship Linux Mode):**
+  - **3 Low-Glare Phosphor Presets:** *P3 Amber*, *P31 Green*, and *P1 Paper-White*.
+  - **GPU CRT Effects & Kitty-Style Laser Cursor Trail (Linux):** Real-time GLSL CRT shader (tunable barrel curvature, scanlines, subtle RGB aperture grille, phosphor bloom, and gentle flicker) plus a spring-damped **Kitty-style laser block cursor trail (`cursor_trail`)** and procedural mechanical switch audio.
+- **Mechanical Typewriter Mode (macOS):**
+  - **1910s Classic Black** & **1980s Retro Cream** machines with procedural `AVAudioEngine` sound synthesis (mechanical key clacks, spacebar thump, right-margin bell, and carriage return zip).
 
 ### Virtual Bible Mode (`⌘⇧B` · Optional Bottom-Center `Bible` Tab)
 - **3 Open-Licensed Translations Across All 66 Books** (powered by the [Free Use Bible API](https://bible.helloao.org) with automatic persistent offline caching in `~/Documents/Seeker/BibleCache/`):
@@ -110,7 +111,7 @@ swift run
 > SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk swift run
 > ```
 
-### Build Standalone `Seeker.app` Yourself
+### Build Standalone `Seeker.app` Yourself (macOS)
 ```bash
 ./Scripts/build-app.sh
 ```
@@ -118,7 +119,65 @@ This builds a release binary, bundles `dist/Seeker.app` with all icons, and outp
 
 ---
 
+## Installing & Running on Linux (Native Qt 6 / C++17)
+
+The native Linux port lives in [`linux/`](linux/) (see [`linux/README.md`](linux/README.md) for the full Linux guide). It is built with **C++17, Qt 6 Quick (QML), compiled GLSL 440 shaders (`qsb`), `libzip`, `poppler-qt6`, `md4c`, and PipeWire/Qt Multimedia** — with zero Electron and full Omarchy / Hyprland integration.
+
+### 1. Install Dependencies
+
+**Arch Linux / Omarchy:**
+```bash
+sudo pacman -S --needed base-devel cmake qt6-base qt6-declarative qt6-multimedia \
+  qt6-shadertools qt6-svg qt6-wayland poppler-qt6 libzip md4c pkgconf
+```
+
+**Fedora:**
+```bash
+sudo dnf install gcc-c++ cmake pkgconf-pkg-config qt6-qtbase-devel \
+  qt6-qtdeclarative-devel qt6-qtmultimedia-devel qt6-qtshadertools-devel \
+  qt6-qtsvg-devel qt6-qtwayland-devel poppler-qt6-devel libzip-devel md4c-devel
+```
+
+**Ubuntu / Debian (24.04+):**
+```bash
+sudo apt install build-essential cmake pkg-config qt6-base-dev qt6-declarative-dev \
+  qt6-multimedia-dev qt6-shadertools-dev libqt6svg6-dev qt6-wayland \
+  libpoppler-qt6-dev libzip-dev libmd4c-html0-dev
+```
+
+### 2. Build, Test & Install Locally
+```bash
+git clone https://github.com/mumeez/Seeker.git
+cd Seeker/linux
+./bin/build
+./bin/test
+cmake --install build --prefix ~/.local
+```
+
+This installs `~/.local/bin/seeker`, the `.desktop` launcher entry (`~/.local/share/applications/seeker.desktop`), and the SVG icon so **Seeker** appears immediately in your application launcher (e.g., Omarchy `Super + Space`) or via `seeker`.
+
+### 3. Optional: Omarchy / Hyprland Keybind (`~/.config/hypr/bindings.lua`)
+```lua
+-- Launch or focus Seeker
+o.bind("SUPER + B", "Seeker", { launch = "seeker", focus = "^seeker$" })
+```
+
+### 4. Optional: Free Google Colab GPU Blender 3D Assets (`$0`)
+Seeker Linux renders real-time GPU GLSL PBR leather, paper, and CRT effects out of the box. If you want optional **Cycles ray-traced 3D textures**, upload [`linux/blender/Seeker_3D_Asset_Renderer_Colab.ipynb`](linux/blender/Seeker_3D_Asset_Renderer_Colab.ipynb) to Google Colab's free T4 GPU tier, run all cells, and extract the zip to `~/.local/share/seeker/assets/blender/`. Seeker detects and loads them automatically.
+
+### Repository Layout
+| Path | Platform | Stack |
+|---|---|---|
+| `Package.swift`, `Sources/`, `Tests/`, `Scripts/` | **macOS 14+** | Swift 5.9+, SwiftUI, AppKit, PDFKit, AVFoundation |
+| `linux/` | **Linux (Arch / Omarchy / Wayland / X11)** | C++17, Qt 6 Quick (QML), GLSL 440, `libzip`, `poppler-qt6`, `md4c` |
+| `linux/blender/` | **Optional 3D Asset Baker** | Blender 4.x Python (`bpy`) + Free Colab T4 GPU notebook |
+| `Assets/` | **Shared** | App icons & screenshots |
+
+---
+
 ## Keybinds
+
+*(On Linux, use `Ctrl` in place of `⌘` — plus `Ctrl+P` for the Command Palette, `Ctrl+1`–`4` for modes, `F11` for Zen Mode, and `F1` for Shortcuts Help.)*
 
 | Shortcut | Action |
 |---|---|
@@ -184,7 +243,8 @@ Since Seeker is in **Beta**, your feedback directly shapes what gets built next:
 - [x] Reading progress sync & last-opened book restoration
 - [x] Additional e-book formats (PDF & plain text reader mode) + Linked E-Book Folders
 - [x] Mechanical Typewriter Mode (1910s Classic Black & 1980s Retro Cream + procedural audio)
-- [x] Virtual Heirloom Bible Mode (KJV, BSB, FBV, Parallel Split & KJV Cross-References)
+- [x] Virtual Heirloom Bible Mode (Parallel Split, Cross-References & 3D PBR Leather on Linux)
+- [x] Native Linux port (`linux/` — C++17 / Qt 6 Quick, GPU CRT Terminal, Kitty-style Laser Cursor Trail, Command Palette & Free Colab Blender pipeline)
 - [ ] Apple-notarized `.app` bundle & Homebrew Cask (`brew install --cask seeker`)
 
 ---

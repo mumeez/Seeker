@@ -1,0 +1,15 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="CursorTrailOverlay.qml">CursorTrailOverlay.qml</file>
+        <file alias="TerminalWriterView.qml">TerminalWriterView.qml</file>
+        <file alias="EInkWriterView.qml">EInkWriterView.qml</file>
+        <file alias="ReaderView.qml">ReaderView.qml</file>
+        <file alias="BibleView.qml">BibleView.qml</file>
+        <file alias="CommandPalette.qml">CommandPalette.qml</file>
+        <file alias="SettingsDrawer.qml">SettingsDrawer.qml</file>
+        <file alias="seeker.svg">../share/seeker.svg</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="i18n/da.json">i18n/da.json</file>
+    </qresource>
+</RCC>

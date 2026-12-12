@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Seeker
+Comment=Calm CRT Markdown terminal, e-ink writer, EPUB/PDF e-reader, and 3D study Bible
+Comment[da]=Rolig CRT Markdown-terminal, e-blæk-skriver, EPUB/PDF-læser og 3D-studiebibel
+Exec=seeker %f
+Icon=seeker
+Terminal=false
+Categories=Office;TextEditor;Literature;
+MimeType=text/markdown;text/plain;application/epub+zip;application/pdf;
+StartupWMClass=seeker
