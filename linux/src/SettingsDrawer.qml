@@ -86,7 +86,7 @@ Popup {
 
         Layout.fillWidth: true
         Layout.preferredHeight: subtitle.length > 0 ? 54 : 44
-        radius: 8
+        radius: 2
         color: drawer.panelColor
         border.color: drawer.borderColor
         border.width: 1
@@ -140,7 +140,7 @@ Popup {
 
         Layout.fillWidth: true
         Layout.preferredHeight: 62
-        radius: 8
+        radius: 2
         color: drawer.panelColor
         border.color: drawer.borderColor
         border.width: 1
@@ -193,7 +193,7 @@ Popup {
 
         Layout.fillWidth: true
         Layout.preferredHeight: 32
-        radius: 6
+        radius: 0
         color: active ? drawer.accentColor : drawer.panelColor
         border.color: active ? drawer.accentColor : drawer.borderColor
         border.width: 1
@@ -723,7 +723,7 @@ Popup {
 
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 38
-                                radius: 6
+                                radius: 0
                                 color: isActive ? drawer.accentColor : drawer.panelColor
                                 border.color: isActive ? drawer.accentColor : drawer.borderColor
                                 border.width: 1

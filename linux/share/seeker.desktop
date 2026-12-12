@@ -6,6 +6,6 @@ Comment[da]=Rolig CRT Markdown-terminal, e-blæk-skriver, EPUB/PDF-læser og 3D-
 Exec=seeker %f
 Icon=seeker
 Terminal=false
-Categories=Office;TextEditor;Literature;
+Categories=Office;TextEditor;
 MimeType=text/markdown;text/plain;application/epub+zip;application/pdf;
 StartupWMClass=seeker

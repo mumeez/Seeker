@@ -57,6 +57,14 @@ ApplicationWindow {
     Material.background: chromeBg
     Material.foreground: chromeInk
 
+    // Flush the note and the settings on quit, so a changed theme, mode, or
+    // typography survives the next launch.
+    Component.onDestruction: {
+        if (notes.dirty)
+            notes.saveCurrent()
+        config.save()
+    }
+
     Component.onCompleted: {
         if (activeModeIndex === 0)
             terminalView.focusEditor();
@@ -69,6 +77,23 @@ ApplicationWindow {
         if (name === "reader") return 2;
         if (name === "bible") return 3;
         return 0;
+    }
+
+    function modeLabel(name) {
+        if (name === "writer") return qsTr("Writer");
+        if (name === "reader") return qsTr("Reader");
+        if (name === "bible") return qsTr("Bible");
+        return qsTr("Terminal");
+    }
+
+    // Only the workspaces the user kept enabled, in a flat list.
+    function modeEntries() {
+        const out = [];
+        if (config.showTerminalTab) out.push({ key: "terminal", label: qsTr("Terminal"), keys: "Ctrl+1" });
+        if (config.showWriterTab) out.push({ key: "writer", label: qsTr("Writer"), keys: "Ctrl+2" });
+        if (config.showReaderTab) out.push({ key: "reader", label: qsTr("Reader"), keys: "Ctrl+3" });
+        if (config.showBibleTab) out.push({ key: "bible", label: qsTr("Bible"), keys: "Ctrl+4" });
+        return out;
     }
 
     function switchToMode(modeName) {
@@ -238,7 +263,7 @@ ApplicationWindow {
         onActivated: helpPopup.opened ? helpPopup.close() : helpPopup.open()
     }
     Shortcut {
-        sequence: "Ctrl+?"
+        sequence: "Ctrl+Shift+/"
         onActivated: helpPopup.opened ? helpPopup.close() : helpPopup.open()
     }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
@@ -274,39 +299,168 @@ ApplicationWindow {
             anchors.fill: parent
             spacing: 0
 
-            // Quiet floating top-center Mode Pill Dock + subtle corner controls
-            Rectangle {
+            // Quiet top chrome: the current workspace on the left opens a flat
+            // mode list, three plain glyph controls sit on the right. No tab
+            // bar, no pills, no filled rounded shapes.
+            Item {
                 id: topChrome
                 objectName: "topChrome"
                 Layout.fillWidth: true
-                Layout.preferredHeight: win.zenMode ? 0 : 44
+                Layout.preferredHeight: win.zenMode ? 0 : 40
                 visible: !win.zenMode
-                color: win.chromeBg
 
-                Item {
+                Rectangle {
                     anchors.fill: parent
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 12
+                    color: win.chromeBg
+                }
 
-                    // Top-left: Sidebar toggle
-                    Rectangle {
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    color: win.chromeBorder
+                    opacity: 0.55
+                }
+
+                // Left: the current workspace; a click opens the flat mode list.
+                Item {
+                    id: modeButton
+                    objectName: "modeButton"
+                    anchors.left: parent.left
+                    anchors.leftMargin: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: modeButtonRow.width
+                    height: 24
+
+                    Row {
+                        id: modeButtonRow
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 7
+
+                        Label {
+                            text: win.modeLabel(config.activeMode)
+                            color: modeHover.containsMouse || modeMenu.visible ? win.chromeInk : win.chromeInkMuted
+                            font.family: backend.monoFontFamily
+                            font.pixelSize: 11
+                            font.letterSpacing: 1.8
+                            font.capitalization: Font.AllUppercase
+                        }
+
+                        Label {
+                            text: "\u25BE"
+                            color: win.chromeInkMuted
+                            font.pixelSize: 9
+                        }
+                    }
+
+                    MouseArea {
+                        id: modeHover
+                        anchors.fill: parent
+                        anchors.margins: -6
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: modeMenu.visible ? modeMenu.close() : modeMenu.open()
+                    }
+
+                    Popup {
+                        id: modeMenu
+                        objectName: "modeMenu"
+                        parent: modeButton
+                        x: -8
+                        y: modeButton.height + 10
+                        width: 208
+                        padding: 0
+                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+                        background: Rectangle {
+                            color: win.chromeSurface
+                            border.color: win.chromeBorder
+                            border.width: 1
+                            radius: 0
+                        }
+
+                        contentItem: Column {
+                            spacing: 0
+
+                            Repeater {
+                                model: win.modeEntries()
+
+                                delegate: Item {
+                                    id: modeEntry
+                                    required property var modelData
+                                    width: modeMenu.width
+                                    height: 34
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        color: modeEntryMouse.containsMouse ? win.chromePanel : "transparent"
+                                    }
+
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.top: parent.top
+                                        anchors.bottom: parent.bottom
+                                        width: 2
+                                        color: win.chromeAccent
+                                        visible: config.activeMode === modeEntry.modelData.key
+                                    }
+
+                                    Label {
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 14
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: modeEntry.modelData.label
+                                        color: config.activeMode === modeEntry.modelData.key
+                                               ? win.chromeInk : win.chromeInkMuted
+                                        font.pixelSize: 12
+                                        font.bold: config.activeMode === modeEntry.modelData.key
+                                    }
+
+                                    Label {
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 14
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: modeEntry.modelData.keys
+                                        color: win.chromeInkMuted
+                                        font.family: backend.monoFontFamily
+                                        font.pixelSize: 10
+                                    }
+
+                                    MouseArea {
+                                        id: modeEntryMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            win.switchToMode(modeEntry.modelData.key)
+                                            modeMenu.close()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Right: sidebar, command palette, settings.
+                Row {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 16
+
+                    Item {
                         id: sidebarBtn
                         objectName: "sidebarToggleButton"
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 32
-                        height: 28
-                        radius: 6
-                        color: win.activeSidebarOpen()
-                               ? Qt.rgba(win.chromeAccent.r, win.chromeAccent.g, win.chromeAccent.b, 0.18)
-                               : (sidebarHover.containsMouse ? win.chromeSurface : "transparent")
-                        border.width: win.activeSidebarOpen() || sidebarHover.containsMouse ? 1 : 0
-                        border.color: win.activeSidebarOpen() ? win.chromeAccent : win.chromeBorder
+                        width: 22
+                        height: 24
 
                         Label {
                             anchors.centerIn: parent
-                            text: "☰"
-                            color: win.activeSidebarOpen() ? win.chromeAccent : win.chromeInkMuted
+                            text: "\u2630"
+                            color: win.activeSidebarOpen() ? win.chromeAccent
+                                                           : (sidebarHover.containsMouse ? win.chromeInk : win.chromeInkMuted)
                             font.pixelSize: 13
                         }
 
@@ -323,187 +477,81 @@ ApplicationWindow {
                         ToolTip.text: qsTr("Toggle Sidebar (Ctrl+\\)")
                     }
 
-                    // Top-center: Compact floating Mode Pill Dock (shows ONLY enabled modes)
-                    Rectangle {
-                        id: modePillDock
-                        objectName: "modePillDock"
-                        anchors.centerIn: parent
-                        height: 30
-                        width: modeDockRow.implicitWidth + 8
-                        radius: 15
-                        color: win.chromeSurface
-                        border.color: win.chromeBorder
-                        border.width: 1
+                    Item {
+                        id: paletteBtn
+                        objectName: "commandPaletteButton"
+                        width: 22
+                        height: 24
 
-                        RowLayout {
-                            id: modeDockRow
+                        Label {
                             anchors.centerIn: parent
-                            spacing: 2
-
-                            component ModePill: Rectangle {
-                                id: mp
-                                property string modeKey: ""
-                                property string label: ""
-                                property bool enabledTab: true
-                                readonly property bool isActive: config.activeMode === modeKey
-
-                                visible: enabledTab
-                                Layout.preferredWidth: mpLabel.implicitWidth + 20
-                                Layout.preferredHeight: 24
-                                radius: 12
-                                color: isActive
-                                       ? win.chromeAccent
-                                       : (mpMouse.containsMouse ? win.chromePanel : "transparent")
-
-                                Label {
-                                    id: mpLabel
-                                    anchors.centerIn: parent
-                                    text: mp.label
-                                    color: mp.isActive ? win.chromeAccentFg : win.chromeInkMuted
-                                    font.pixelSize: 12
-                                    font.bold: mp.isActive
-                                }
-
-                                MouseArea {
-                                    id: mpMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: win.switchToMode(mp.modeKey)
-                                }
-                            }
-
-                            ModePill {
-                                objectName: "modeTabTerminal"
-                                modeKey: "terminal"
-                                label: qsTr("Terminal")
-                                enabledTab: config.showTerminalTab
-                            }
-                            ModePill {
-                                objectName: "modeTabWriter"
-                                modeKey: "writer"
-                                label: qsTr("Writer")
-                                enabledTab: config.showWriterTab
-                            }
-                            ModePill {
-                                objectName: "modeTabReader"
-                                modeKey: "reader"
-                                label: qsTr("Reader")
-                                enabledTab: config.showReaderTab
-                            }
-                            ModePill {
-                                objectName: "modeTabBible"
-                                modeKey: "bible"
-                                label: qsTr("Bible")
-                                enabledTab: config.showBibleTab
-                            }
+                            text: "\u2318"
+                            color: paletteHover.containsMouse ? win.chromeInk : win.chromeInkMuted
+                            font.pixelSize: 12
                         }
+
+                        MouseArea {
+                            id: paletteHover
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: commandPalette.open()
+                        }
+
+                        ToolTip.visible: paletteHover.containsMouse
+                        ToolTip.delay: 500
+                        ToolTip.text: qsTr("Command Palette (Ctrl+P)")
                     }
 
-                    // Top-right: Command Palette & Settings gear
-                    RowLayout {
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 6
+                    Item {
+                        id: settingsBtn
+                        objectName: "settingsButton"
+                        width: 22
+                        height: 24
 
-                        Rectangle {
-                            id: paletteBtn
-                            objectName: "commandPaletteButton"
-                            Layout.preferredWidth: paletteBtnRow.implicitWidth + 16
-                            Layout.preferredHeight: 28
-                            radius: 6
-                            color: paletteHover.containsMouse ? win.chromeSurface : "transparent"
-                            border.width: 1
-                            border.color: paletteHover.containsMouse ? win.chromeBorder : Qt.rgba(win.chromeBorder.r, win.chromeBorder.g, win.chromeBorder.b, 0.5)
-
-                            RowLayout {
-                                id: paletteBtnRow
-                                anchors.centerIn: parent
-                                spacing: 6
-
-                                Label {
-                                    text: "⌘"
-                                    color: win.chromeInkMuted
-                                    font.pixelSize: 11
-                                }
-                                Label {
-                                    text: "Ctrl+P"
-                                    color: win.chromeInkMuted
-                                    font.family: backend.monoFontFamily
-                                    font.pixelSize: 10
-                                }
-                            }
-
-                            MouseArea {
-                                id: paletteHover
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: commandPalette.open()
-                            }
-
-                            ToolTip.visible: paletteHover.containsMouse
-                            ToolTip.delay: 500
-                            ToolTip.text: qsTr("Command Palette (Ctrl+P)")
-                        }
-
-                        Rectangle {
-                            id: settingsBtn
-                            objectName: "settingsButton"
-                            Layout.preferredWidth: 30
-                            Layout.preferredHeight: 28
-                            radius: 6
-                            color: settingsDrawer.opened
-                                   ? Qt.rgba(win.chromeAccent.r, win.chromeAccent.g, win.chromeAccent.b, 0.18)
-                                   : (settingsHover.containsMouse ? win.chromeSurface : "transparent")
-                            border.width: settingsDrawer.opened || settingsHover.containsMouse ? 1 : 0
-                            border.color: settingsDrawer.opened ? win.chromeAccent : win.chromeBorder
-
-                            Canvas {
-                                id: settingsGearCanvas
-                                anchors.centerIn: parent
-                                width: 15
-                                height: 15
-                                property color iconColor: settingsDrawer.opened ? win.chromeAccent : win.chromeInkMuted
-                                onIconColorChanged: requestPaint()
-                                onPaint: {
-                                    var ctx = getContext("2d");
-                                    ctx.clearRect(0, 0, width, height);
+                        Canvas {
+                            id: settingsGearCanvas
+                            anchors.centerIn: parent
+                            width: 15
+                            height: 15
+                            property color iconColor: settingsDrawer.opened || settingsHover.containsMouse
+                                                      ? win.chromeInk : win.chromeInkMuted
+                            onIconColorChanged: requestPaint()
+                            onPaint: {
+                                var ctx = getContext("2d");
+                                ctx.clearRect(0, 0, width, height);
+                                ctx.save();
+                                ctx.translate(width * 0.5, height * 0.5);
+                                ctx.strokeStyle = iconColor.toString();
+                                ctx.fillStyle = iconColor.toString();
+                                ctx.lineWidth = 1.45;
+                                for (let i = 0; i < 8; ++i) {
                                     ctx.save();
-                                    ctx.translate(width * 0.5, height * 0.5);
-                                    ctx.strokeStyle = iconColor.toString();
-                                    ctx.fillStyle = iconColor.toString();
-                                    ctx.lineWidth = 1.45;
-                                    // 8 crisp gear teeth
-                                    for (let i = 0; i < 8; ++i) {
-                                        ctx.save();
-                                        ctx.rotate(i * Math.PI / 4.0);
-                                        ctx.fillRect(-1.1, -6.6, 2.2, 2.3);
-                                        ctx.restore();
-                                    }
-                                    // Outer ring & inner hub
-                                    ctx.beginPath();
-                                    ctx.arc(0, 0, 4.1, 0, Math.PI * 2);
-                                    ctx.stroke();
-                                    ctx.beginPath();
-                                    ctx.arc(0, 0, 1.5, 0, Math.PI * 2);
-                                    ctx.fill();
+                                    ctx.rotate(i * Math.PI / 4.0);
+                                    ctx.fillRect(-1.1, -6.6, 2.2, 2.3);
                                     ctx.restore();
                                 }
+                                ctx.beginPath();
+                                ctx.arc(0, 0, 4.1, 0, Math.PI * 2);
+                                ctx.stroke();
+                                ctx.beginPath();
+                                ctx.arc(0, 0, 1.5, 0, Math.PI * 2);
+                                ctx.fill();
+                                ctx.restore();
                             }
-
-                            MouseArea {
-                                id: settingsHover
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: settingsDrawer.open()
-                            }
-
-                            ToolTip.visible: settingsHover.containsMouse
-                            ToolTip.delay: 500
-                            ToolTip.text: qsTr("Settings (Ctrl+,)")
                         }
+
+                        MouseArea {
+                            id: settingsHover
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: settingsDrawer.open()
+                        }
+
+                        ToolTip.visible: settingsHover.containsMouse
+                        ToolTip.delay: 500
+                        ToolTip.text: qsTr("Settings (Ctrl+,)")
                     }
                 }
             }
@@ -545,8 +593,8 @@ ApplicationWindow {
             anchors.right: parent.right
             anchors.margins: 10
             width: zenExitLabel.implicitWidth + 18
-            height: 26
-            radius: 13
+            height: 24
+            radius: 0
             color: win.chromeSurface
             border.color: win.chromeBorder
             border.width: 1
@@ -581,8 +629,8 @@ ApplicationWindow {
             anchors.rightMargin: 18
             anchors.bottomMargin: 18
             width: Math.min(420, toastLabel.implicitWidth + 28)
-            height: 36
-            radius: 8
+            height: 34
+            radius: 0
             color: win.chromeSurface
             border.color: win.chromeBorder
             border.width: 1
@@ -652,6 +700,7 @@ ApplicationWindow {
         accentForegroundColor: win.chromeAccentFg
         zenMode: win.zenMode
         rightToLeft: win.rightToLeft
+        onClosed: config.save()
 
         onZenModeToggled: function (enabled) { win.zenMode = enabled; }
         onActiveModeSelected: function (modeName) { win.switchToMode(modeName); }
@@ -674,7 +723,7 @@ ApplicationWindow {
             color: win.chromeSurface
             border.color: win.chromeBorder
             border.width: 1
-            radius: Math.max(8, theme.radius)
+            radius: 0
         }
 
         Overlay.modal: Rectangle {

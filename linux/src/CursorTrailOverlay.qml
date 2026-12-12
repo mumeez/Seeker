@@ -316,7 +316,7 @@ Item {
     // 60/120fps exponential decay physics — automatically stops when settled (0% idle CPU)
     FrameAnimation {
         id: trailAnimation
-        running: root.animating && root.enabledTrail && root.visible
+        running: root.animating && root.enabledTrail && root.visible && root.hasCursor
 
         onTriggered: {
             const dt = Math.min(Math.max(frameTime, 0.001), 0.05)
@@ -412,7 +412,9 @@ Item {
                     grad.addColorStop(0.45, root.colorRgba(root.cursorColor, 0.42))
                     grad.addColorStop(1.0, root.colorRgba(root.cursorColor, 0.84))
 
-                    // Pass 1: Wide outer phosphor bloom halo
+                    // Pass 1: wide outer phosphor bloom halo. Drawn as a fill plus
+                    // a soft thick stroke; a canvas shadowBlur here blurred the
+                    // whole editor rectangle on every keystroke and caused typing lag.
                     ctx.save()
                     ctx.beginPath()
                     ctx.moveTo(hull[0].x, hull[0].y)
@@ -420,10 +422,11 @@ Item {
                         ctx.lineTo(hull[h1].x, hull[h1].y)
                     }
                     ctx.closePath()
-                    ctx.shadowColor = root.colorRgba(root.glowColor, 0.85)
-                    ctx.shadowBlur = 18
-                    ctx.fillStyle = root.colorRgba(root.glowColor, 0.24)
+                    ctx.fillStyle = root.colorRgba(root.glowColor, 0.14)
                     ctx.fill()
+                    ctx.lineWidth = 6.0
+                    ctx.strokeStyle = root.colorRgba(root.glowColor, 0.10)
+                    ctx.stroke()
                     ctx.restore()
 
                     // Pass 2: Main laser beam gradient polygon

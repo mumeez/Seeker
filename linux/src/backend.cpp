@@ -4,11 +4,13 @@
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QQuickTextDocument>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QStandardPaths>
 #include <QTimer>
 
+#include "markdownhighlighter.h"
 #include "portalfilepicker.h"
 
 Backend::Backend(const QString &configPath,
@@ -119,6 +121,13 @@ QString Backend::resolveFontFamily(const QString &fontKey) const {
     if (key == QStringLiteral("mono") || key == QStringLiteral("menlo")) {
         return m_monoFont;
     }
+    if (key == QStringLiteral("mono-nerd") || key == QStringLiteral("nerd")) {
+        return pickBestFamily(
+            {QStringLiteral("JetBrainsMono Nerd Font"), QStringLiteral("JetBrainsMonoNL Nerd Font"),
+             QStringLiteral("JetBrainsMono Nerd Font Mono"), QStringLiteral("JetBrains Mono"),
+             QStringLiteral("FiraCode Nerd Font")},
+            m_monoFont);
+    }
     if (key == QStringLiteral("sans")) {
         return pickBestFamily(
             {QStringLiteral("Inter"), QStringLiteral("Noto Sans"), QStringLiteral("Liberation Sans"),
@@ -156,6 +165,19 @@ QString Backend::resolveFontFamily(const QString &fontKey) const {
         QStringLiteral("serif"));
 }
 
+void Backend::styleMarkdown(QObject *textDocument, const QColor &ink, const QColor &accent,
+                            const QColor &muted)
+{
+    auto *quickDocument = qobject_cast<QQuickTextDocument *>(textDocument);
+    if (!quickDocument || !quickDocument->textDocument())
+        return;
+    QTextDocument *document = quickDocument->textDocument();
+    auto *highlighter = document->findChild<MarkdownHighlighter *>(QString(), Qt::FindDirectChildrenOnly);
+    if (!highlighter)
+        highlighter = new MarkdownHighlighter(document);
+    highlighter->setColors(ink, accent, muted);
+}
+
 QString Backend::readingFontFamily() const {
     return resolveFontFamily(m_config->font());
 }
@@ -177,6 +199,9 @@ QVariantList Backend::availableFonts() const {
         QVariantMap{{QStringLiteral("id"), QStringLiteral("mono")},
                     {QStringLiteral("name"), QStringLiteral("Terminal Mono")},
                     {QStringLiteral("family"), resolveFontFamily(QStringLiteral("mono"))}},
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("mono-nerd")},
+                    {QStringLiteral("name"), QStringLiteral("JetBrains Nerd Font")},
+                    {QStringLiteral("family"), resolveFontFamily(QStringLiteral("mono-nerd"))}},
         QVariantMap{{QStringLiteral("id"), QStringLiteral("sans")},
                     {QStringLiteral("name"), QStringLiteral("Clean Sans")},
                     {QStringLiteral("family"), resolveFontFamily(QStringLiteral("sans"))}}

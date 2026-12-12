@@ -2,6 +2,7 @@
 
 #include <memory>
 
+#include <QColor>
 #include <QObject>
 #include <QString>
 #include <QVariantList>
@@ -48,6 +49,10 @@ public:
     void setShadersSupported(bool supported);
 
     Q_INVOKABLE QString resolveFontFamily(const QString &fontKey) const;
+    // Live Markdown styling for an editor: pass the TextArea's textDocument and
+    // the three theme colours. Safe to call again when the theme changes.
+    Q_INVOKABLE void styleMarkdown(QObject *textDocument, const QColor &ink, const QColor &accent,
+                                   const QColor &muted);
     Q_INVOKABLE QVariantList availableFonts() const;
     Q_INVOKABLE void showStatus(const QString &message);
     Q_INVOKABLE void clearStatus();

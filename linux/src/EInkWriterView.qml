@@ -62,6 +62,9 @@ Item {
     readonly property color themeSelection: einkTheme && einkTheme.selection ? einkTheme.selection : "#CAC5BA"
 
     property bool syncingContent: false
+    // False until the note text is in the editor. Styling the document fires a
+    // textChanged before that, which must never write an empty buffer back.
+    property bool contentReady: false
     property bool syncingSearch: false
     property int cursorLine: 1
     property int cursorCol: 1
@@ -214,6 +217,104 @@ Item {
             + "</style></head><body>" + body + "</body></html>"
     }
 
+    // ---- Live Markdown editing -------------------------------------------
+
+    // Attach (or refresh) the in-editor Markdown styling: headings grow and go
+    // bold, list and task markers take the accent colour, quotes fade.
+    function syncMarkdownStyle() {
+        if (typeof editor === "undefined" || !editor)
+            return
+        if (editor.textDocument)
+            backend.styleMarkdown(editor.textDocument, root.themeInk, root.themeAccent, root.themeInkMuted)
+    }
+
+    function lineBoundsAt(pos) {
+        const txt = editor.text
+        const p = Math.max(0, Math.min(pos, txt.length))
+        const start = txt.lastIndexOf("\n", p - 1) + 1
+        let end = txt.indexOf("\n", p)
+        if (end < 0)
+            end = txt.length
+        return { start: start, end: end, pos: p }
+    }
+
+    function endListLine(bounds) {
+        editor.remove(bounds.start, bounds.end)
+        editor.cursorPosition = bounds.start
+        return true
+    }
+
+    // Return inside a list keeps the list going; an empty item ends it.
+    function continueMarkdownLine() {
+        if (editor.selectionStart !== editor.selectionEnd)
+            return false
+        const b = lineBoundsAt(editor.cursorPosition)
+        if (b.pos !== b.end)
+            return false
+        const line = editor.text.substring(b.start, b.end)
+
+        const task = /^(\s*)([-*+])(\s+)\[([ xX])\]\s*(.*)$/.exec(line)
+        const bullet = /^(\s*)([-*+])\s+(.*)$/.exec(line)
+        const ordered = /^(\s*)(\d{1,9})([.)])\s+(.*)$/.exec(line)
+        const quote = /^(\s*)>\s?(.*)$/.exec(line)
+
+        let indent = ""
+        let marker = ""
+        if (task) {
+            indent = task[1]
+            if (task[5].trim().length === 0)
+                return endListLine(b)
+            marker = task[2] + " [ ] "
+        } else if (bullet) {
+            indent = bullet[1]
+            if (bullet[3].trim().length === 0)
+                return endListLine(b)
+            marker = bullet[2] + " "
+        } else if (ordered) {
+            indent = ordered[1]
+            if (ordered[4].trim().length === 0)
+                return endListLine(b)
+            marker = (parseInt(ordered[2], 10) + 1) + ordered[3] + " "
+        } else if (quote) {
+            indent = quote[1]
+            if (quote[2].trim().length === 0)
+                return endListLine(b)
+            marker = "> "
+        } else {
+            return false
+        }
+
+        editor.insert(b.pos, "\n" + indent + marker)
+        editor.cursorPosition = b.pos + 1 + indent.length + marker.length
+        return true
+    }
+
+    // Click straight on a task box to tick or untick it.
+    function toggleTaskAt(x, y) {
+        if (!editor.textDocument)
+            return
+        const pos = editor.positionAt(x, y)
+        const b = lineBoundsAt(pos)
+        const line = editor.text.substring(b.start, b.end)
+        if (!/^\s*[-*+]\s+\[[ xX]\]/.test(line))
+            return
+        const re = /\[([ xX])\]/g
+        let match
+        while ((match = re.exec(line)) !== null) {
+            const boxStart = b.start + match.index
+            if (pos < boxStart || pos > boxStart + 2)
+                continue
+            const saved = editor.cursorPosition
+            const boxPos = boxStart + 1
+            editor.remove(boxPos, boxPos + 1)
+            editor.insert(boxPos, match[1] === " " ? "x" : " ")
+            editor.cursorPosition = Math.min(saved, editor.length)
+            return
+        }
+    }
+
+    onThemeInkChanged: root.syncMarkdownStyle()
+
     Material.theme: root.themeIsDark ? Material.Dark : Material.Light
     Material.accent: root.themeAccent
     Material.background: root.themePaper
@@ -228,6 +329,8 @@ Item {
         searchField.text = notes.searchQuery
         root.syncingSearch = false
         updateCursorMetrics()
+        root.syncMarkdownStyle()
+        root.contentReady = true
     }
 
     Connections {
@@ -389,7 +492,7 @@ Item {
                                 required property var modelData
                                 Layout.preferredHeight: 24
                                 Layout.preferredWidth: actionLbl.implicitWidth + 14
-                                radius: 4
+                                radius: 0
                                 color: actionMouse.containsMouse ? root.themeSurface : "transparent"
                                 border.width: 1
                                 border.color: actionMouse.containsMouse ? root.themeAccent : root.themeBorder
@@ -428,7 +531,7 @@ Item {
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 32
-                        radius: 6
+                        radius: 0
                         color: root.themePaper
                         border.width: 1
                         border.color: searchField.activeFocus ? root.themeAccent : root.themeBorder
@@ -500,7 +603,7 @@ Item {
                             readonly property bool isActive: modelData.path === notes.currentPath
                             width: notesList.width
                             height: 58
-                            radius: 6
+                            radius: 0
                             color: isActive
                                    ? root.themeSelection
                                    : (noteMouse.containsMouse ? root.themeSurface : "transparent")
@@ -610,7 +713,7 @@ Item {
                             required property var modelData
                             width: outlineList.width
                             height: 28
-                            radius: 4
+                            radius: 0
                             color: outlineMouse.containsMouse ? root.themeSurface : "transparent"
 
                             Label {
@@ -698,24 +801,24 @@ Item {
                         rightPadding: 36
                         background: null
 
-                        // Clean calm ink editorial caret
+                        // Calm ink editorial caret. A still caret keeps typing
+                        // smooth: no per-frame animation competes with the keys.
                         cursorDelegate: Rectangle {
                             width: 2
-                            radius: 1
                             color: root.themeAccent
                             visible: editor.activeFocus
+                        }
 
-                            SequentialAnimation on opacity {
-                                running: editor.activeFocus && root.visible
-                                loops: Animation.Infinite
-                                NumberAnimation { to: 1.0; duration: 80 }
-                                PauseAnimation { duration: 480 }
-                                NumberAnimation { to: 0.15; duration: 420; easing.type: Easing.InOutSine }
-                                NumberAnimation { to: 1.0; duration: 420; easing.type: Easing.InOutSine }
+                        // A click straight on a task box ticks or unticks it.
+                        TapHandler {
+                            onTapped: function (point) {
+                                root.toggleTaskAt(point.position.x, point.position.y)
                             }
                         }
 
                         onTextChanged: {
+                            if (!root.contentReady)
+                                return
                             if (!root.syncingContent && notes.content !== text) {
                                 root.syncingContent = true
                                 notes.content = text
@@ -732,6 +835,14 @@ Item {
                         Keys.onPressed: function(event) {
                             const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
                             const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+
+                            // Carry bullets, numbered lists, quotes and task
+                            // boxes on to the next line.
+                            if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                                    && !ctrl && !shift && root.continueMarkdownLine()) {
+                                event.accepted = true
+                                return
+                            }
 
                             if (event.key === Qt.Key_Tab && !ctrl) {
                                 root.indentCurrentLine(shift)
@@ -946,7 +1057,7 @@ Item {
                 Rectangle {
                     Layout.preferredHeight: 22
                     Layout.preferredWidth: themePillRow.implicitWidth + 14
-                    radius: 4
+                    radius: 0
                     color: themePillMouse.containsMouse ? root.themeSurface : "transparent"
                     border.width: 1
                     border.color: root.themeBorder
@@ -985,7 +1096,7 @@ Item {
                 Rectangle {
                     Layout.preferredHeight: 22
                     Layout.preferredWidth: notesToggleLbl.implicitWidth + 14
-                    radius: 4
+                    radius: 0
                     color: root.sidebarOpen ? root.themeSelection : "transparent"
                     border.width: 1
                     border.color: root.sidebarOpen ? root.themeAccent : root.themeBorder
@@ -1009,7 +1120,7 @@ Item {
                 Rectangle {
                     Layout.preferredHeight: 22
                     Layout.preferredWidth: previewToggleLbl.implicitWidth + 14
-                    radius: 4
+                    radius: 0
                     color: root.previewOpen ? root.themeSelection : "transparent"
                     border.width: 1
                     border.color: root.previewOpen ? root.themeAccent : root.themeBorder

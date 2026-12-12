@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QLocale>
 #include <QSaveFile>
 #include <algorithm>
@@ -33,6 +34,30 @@ double parseDouble(const QString &value, double fallback, double minVal, double 
     if (!ok || !std::isfinite(n))
         return fallback;
     return std::clamp(n, minVal, maxVal);
+}
+
+// The theme ids this build draws; older names (carta-warm, carta-night, ...)
+// map onto their current equivalents instead of silently falling back.
+QString sanitizeTheme(const QString &value) {
+    const QString key = value.trimmed().toLower();
+    static const QHash<QString, QString> aliases{
+        {QStringLiteral("carta-warm"), QStringLiteral("kindle-warm")},
+        {QStringLiteral("carta-sepia"), QStringLiteral("book-paper")},
+        {QStringLiteral("carta-sage"), QStringLiteral("sage-stone")},
+        {QStringLiteral("carta-slate"), QStringLiteral("remarkable-matte")},
+        {QStringLiteral("carta-night"), QStringLiteral("eink-night")},
+        {QStringLiteral("carta-oled"), QStringLiteral("eink-night")},
+        {QStringLiteral("carta-amber"), QStringLiteral("amber-lamp")},
+    };
+    static const QStringList known{QStringLiteral("carta-day"), QStringLiteral("kindle-warm"),
+                                   QStringLiteral("remarkable-matte"), QStringLiteral("cotton-rag"),
+                                   QStringLiteral("sage-stone"), QStringLiteral("book-paper"),
+                                   QStringLiteral("eink-night"), QStringLiteral("amber-lamp")};
+    if (known.contains(key))
+        return key;
+    if (aliases.contains(key))
+        return aliases.value(key);
+    return QStringLiteral("carta-day");
 }
 
 QString sanitizeActiveMode(const QString &value) {
@@ -209,7 +234,7 @@ SeekerConfig::Data SeekerConfig::parse(const QString &content) {
 
         if (key == QLatin1String("theme")) {
             if (!val.isEmpty())
-                cfg.theme = val;
+                cfg.theme = sanitizeTheme(val);
         } else if (key == QLatin1String("font")) {
             if (!val.isEmpty())
                 cfg.font = val.toLower();
@@ -434,10 +459,12 @@ QString SeekerConfig::resolvePath(const QString &path) const {
 // --- Setters ---
 
 void SeekerConfig::setTheme(const QString &value) {
-    const QString trimmed = value.trimmed();
-    if (trimmed.isEmpty() || m_data.theme == trimmed)
+    if (value.trimmed().isEmpty())
         return;
-    m_data.theme = trimmed;
+    const QString sanitized = sanitizeTheme(value);
+    if (m_data.theme == sanitized)
+        return;
+    m_data.theme = sanitized;
     emit changed();
 }
 

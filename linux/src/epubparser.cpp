@@ -111,8 +111,9 @@ QString decodeHtmlEntities(QString text) {
             } else {
                 codePoint = codeStr.toUInt(&ok, 10);
             }
-            if (ok && codePoint > 0 && codePoint <= 0x10FFFF) {
-                const QString replacement = QString::fromUcs4(reinterpret_cast<const char32_t *>(&codePoint), 1);
+            if (ok && codePoint > 0 && codePoint <= 0x10FFFF && (codePoint < 0xD800 || codePoint > 0xDFFF)) {
+                const char32_t codepoint = static_cast<char32_t>(codePoint);
+                const QString replacement = QString::fromUcs4(&codepoint, 1);
                 text.replace(m.capturedStart(), m.capturedLength(), replacement);
             }
         }

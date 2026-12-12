@@ -20,7 +20,7 @@
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("seeker"));
-    app.setApplicationVersion(QStringLiteral("0.4.0"));
+    app.setApplicationVersion(QStringLiteral(SEEKER_VERSION));
 
     // Matches the window to seeker.desktop so Wayland app_id and the Omarchy
     // launcher bind the installed icon.

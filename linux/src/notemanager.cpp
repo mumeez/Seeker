@@ -307,6 +307,10 @@ QVariantList NoteManager::outline() const {
 
 void NoteManager::newNote() {
     m_autoSaveTimer.stop();
+    // Flush the pending autosave first: the timer is the only other writer, so
+    // starting a new note would otherwise drop up to one interval of typing.
+    if (dirty() && (!m_currentPath.isEmpty() || !m_content.trimmed().isEmpty()))
+        saveCurrent();
     const bool wasDirty = dirty();
     const bool hadContent = !m_content.isEmpty();
     const bool hadPathOrTitle = !m_currentPath.isEmpty() || m_currentTitle != QLatin1String("Untitled");
@@ -329,6 +333,9 @@ void NoteManager::newNote() {
 bool NoteManager::openNote(const QString &path) {
     m_autoSaveTimer.stop();
     const QString cleaned = QDir::cleanPath(path);
+    // Flush the pending autosave before the open replaces the buffer.
+    if (cleaned != m_currentPath && dirty() && (!m_currentPath.isEmpty() || !m_content.trimmed().isEmpty()))
+        saveCurrent();
     QFile file(cleaned);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         setError(QStringLiteral("Unable to open note: ") + file.errorString());
@@ -446,8 +453,13 @@ bool NoteManager::deleteNote(const QString &path) {
         return false;
     }
 
-    if (cleaned == m_currentPath)
+    if (cleaned == m_currentPath) {
+        // The file is gone: drop the path so flushing on newNote cannot
+        // recreate the note that was just deleted.
+        m_currentPath.clear();
+        m_lastSavedContent = m_content;
         newNote();
+    }
 
     refreshNotes();
     return true;

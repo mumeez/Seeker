@@ -1,5 +1,6 @@
 #include "biblemanager.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
@@ -131,7 +132,7 @@ QVariantList makeBundledVerses(int bookNumber, int chapter, std::initializer_lis
     for (const char *raw : texts) {
         const QString text = QString::fromUtf8(raw);
         QVariantMap vm;
-        vm.insert(QStringLiteral("pk"), bookNumber * 100000 + chapter * 1000 + vNum);
+        vm.insert(QStringLiteral("pk"), bookNumber * 1000000 + chapter * 1000 + vNum);
         vm.insert(QStringLiteral("verse"), vNum);
         vm.insert(QStringLiteral("text"), text);
         vm.insert(QStringLiteral("richText"), text.toHtmlEscaped());
@@ -167,8 +168,9 @@ QString decodeHtmlEntities(QString s) {
         const auto &m = matches.at(i);
         bool ok = false;
         const uint code = m.captured(1).toUInt(&ok);
-        if (ok && code > 0 && code < 0x10FFFF) {
-            s.replace(m.capturedStart(), m.capturedLength(), QString::fromUcs4(reinterpret_cast<const char32_t *>(&code), 1));
+        if (ok && code > 0 && code <= 0x10FFFF && (code < 0xD800 || code > 0xDFFF)) {
+            const char32_t codePoint = static_cast<char32_t>(code);
+            s.replace(m.capturedStart(), m.capturedLength(), QString::fromUcs4(&codePoint, 1));
         }
     }
     return s;
@@ -1018,6 +1020,13 @@ void BibleManager::loadCurrentChapter() {
         emit versesChanged();
         // If KJV, bundled chapter is already complete; for BSB/FBV fetch remotely if network enabled
         if (m_currentTranslation == QStringLiteral("KJV") || !m_networkEnabled) {
+            // Never show bundled KJV text under a BSB/FBV label without saying so.
+            if (m_currentTranslation != QStringLiteral("KJV")) {
+                m_errorMessage = QStringLiteral("Showing the bundled KJV text — %1 needs a network connection "
+                                                "or a cached chapter.")
+                                     .arg(m_currentTranslation);
+                emit errorMessageChanged();
+            }
             updateLoadingState();
             return;
         }
@@ -1061,6 +1070,11 @@ void BibleManager::loadSecondaryChapter() {
         m_secondaryVerses = bundled;
         emit secondaryVersesChanged();
         if (m_secondaryTranslation == QStringLiteral("KJV") || !m_networkEnabled) {
+            // Leave the parallel column empty rather than showing KJV under another label.
+            if (m_secondaryTranslation != QStringLiteral("KJV") && !m_secondaryVerses.isEmpty()) {
+                m_secondaryVerses.clear();
+                emit secondaryVersesChanged();
+            }
             updateLoadingState();
             return;
         }
@@ -1087,7 +1101,8 @@ void BibleManager::fetchChapterAsync(const QString &slug, int bookNumber, int ch
                        .arg(chapter));
 
     QNetworkRequest req(url);
-    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Seeker/0.1 (Linux; Qt6)"));
+    req.setHeader(QNetworkRequest::UserAgentHeader,
+                  QStringLiteral("Seeker/%1 (Linux; Qt6)").arg(QCoreApplication::applicationVersion()));
     req.setTransferTimeout(15000);
 
     const int reqId = isSecondary ? m_secondaryReqId : m_primaryReqId;
@@ -1548,7 +1563,8 @@ bool BibleManager::jumpToReference(const QString &reference) {
 
     int matchedBook = aliases.value(bookQuery, 0);
     if (matchedBook == 0) {
-        const QString compactQuery = bookQuery.remove(QLatin1Char(' '));
+        QString compactQuery = bookQuery;
+        compactQuery.remove(QLatin1Char(' '));
         for (const auto &b : kCanon) {
             const QString name = QString::fromUtf8(b.name).toLower();
             QString compactName = name;

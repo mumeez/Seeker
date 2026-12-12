@@ -35,6 +35,207 @@ Item {
         bible.prevChapter()
     }
 
+    // ------------------------------------------------------------------------
+    // PAGE NAVIGATION - outside-margin click zones and arrow keys
+    // ------------------------------------------------------------------------
+    focus: true
+
+    onVisibleChanged: {
+        if (visible)
+            forceActiveFocus()
+    }
+
+    Keys.onPressed: function (event) {
+        if (root.typingInField()) {
+            event.accepted = false
+            return
+        }
+        if (event.key === Qt.Key_Right || event.key === Qt.Key_Down
+                || event.key === Qt.Key_Space || event.key === Qt.Key_PageDown) {
+            root.nextPage()
+            event.accepted = true
+        } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Up
+                   || event.key === Qt.Key_PageUp) {
+            root.prevPage()
+            event.accepted = true
+        }
+    }
+
+    function typingInField() {
+        return (typeof bibleSearchField !== "undefined" && bibleSearchField.activeFocus)
+            || (typeof verseNoteField !== "undefined" && verseNoteField.activeFocus)
+    }
+
+    // The scrollable pages of whichever reading mode is on screen.
+    function readingFlicks() {
+        const list = []
+        if (root.heirloom) {
+            if (config.bibleDoubleColumn || config.bibleParallelSplit) {
+                list.push(leftColFlick)
+                list.push(rightColFlick)
+            } else {
+                list.push(heirloomSingleFlick)
+            }
+        } else {
+            list.push(primaryFlick)
+        }
+        return list
+    }
+
+    // A page turn first moves down the rest of the current page, then turns the
+    // chapter. This keeps long chapters readable with the same keys.
+    function nextPage() {
+        const list = readingFlicks()
+        for (let i = 0; i < list.length; ++i) {
+            const f = list[i]
+            if (!f || !f.visible)
+                continue
+            if (f.contentHeight > f.height + 8 && f.contentY + f.height < f.contentHeight - 8) {
+                f.contentY = Math.min(f.contentHeight - f.height,
+                                      f.contentY + Math.max(80, Math.round(f.height * 0.86)))
+                return
+            }
+        }
+        root.nextChapter()
+    }
+
+    function prevPage() {
+        const list = readingFlicks()
+        for (let i = list.length - 1; i >= 0; --i) {
+            const f = list[i]
+            if (!f || !f.visible)
+                continue
+            if (f.contentY > 8) {
+                f.contentY = Math.max(0, f.contentY - Math.max(80, Math.round(f.height * 0.86)))
+                return
+            }
+        }
+        root.prevChapter()
+    }
+
+    // Split the chapter into balanced columns by character count, so a long
+    // verse never leaves an almost empty column.
+    function verseChunks(parts) {
+        const list = bible.verses || []
+        const out = []
+        if (list.length === 0) {
+            for (let p = 0; p < parts; ++p)
+                out.push([])
+            return out
+        }
+        const weight = []
+        let total = 0
+        for (let i = 0; i < list.length; ++i) {
+            const w = ((list[i].text || "").length) + 8
+            weight.push(w)
+            total += w
+        }
+        let idx = 0
+        let acc = 0
+        for (let p = 0; p < parts; ++p) {
+            const chunk = []
+            const isLast = (p === parts - 1)
+            const limit = total * (p + 1) / parts
+            while (idx < list.length && (isLast || acc < limit)) {
+                chunk.push(list[idx])
+                acc += weight[idx]
+                idx += 1
+            }
+            out.push(chunk)
+        }
+        return out
+    }
+
+    // One column of Scripture. Shared by the 3D spread and the e-ink page so
+    // single, double and parallel layouts all render the same way.
+    component VerseColumn: ColumnLayout {
+        id: verseColumn
+        property var verses: []
+        property string columnLabel: ""
+        property bool showColumnLabel: false
+        property bool redLetter: true
+        property color numberColor: root.heirloom ? "#8C6D3F" : root.chromeAccent
+
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        spacing: 6
+
+        Label {
+            visible: verseColumn.showColumnLabel
+            text: verseColumn.columnLabel
+            color: verseColumn.numberColor
+            font.family: backend.readingFontFamily
+            font.pixelSize: 11
+            font.weight: Font.DemiBold
+            font.letterSpacing: 1.2
+            bottomPadding: 4
+        }
+
+        Text {
+            visible: config.bibleParagraphMode
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            textFormat: Text.RichText
+            font.family: backend.readingFontFamily
+            font.pixelSize: config.fontSize
+            lineHeight: config.lineSpacing
+            color: root.pageInk
+            text: root.buildParagraphHtml(verseColumn.verses, true, verseColumn.redLetter)
+            onLinkActivated: function (link) { root.handleParagraphLink(link) }
+        }
+
+        Repeater {
+            model: config.bibleParagraphMode ? [] : verseColumn.verses
+
+            delegate: Rectangle {
+                id: verseRow
+                required property var modelData
+                readonly property string hlColor: root.verseHighlightColor(modelData.verse)
+                readonly property bool hasNote: root.verseNoteText(modelData.verse).length > 0
+                Layout.fillWidth: true
+                Layout.preferredHeight: verseBody.implicitHeight + 8
+                radius: 0
+                color: hlColor.length > 0
+                       ? Qt.alpha(hlColor, root.heirloom ? 0.28 : (root.themeMap.isDark ? 0.24 : 0.30))
+                       : (verseMouse.containsMouse
+                          ? (root.heirloom ? "#10614F38" : (root.themeMap.selection || "#10000000"))
+                          : "transparent")
+
+                Text {
+                    id: verseBody
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: 4
+                    anchors.rightMargin: 4
+                    wrapMode: Text.WordWrap
+                    textFormat: Text.RichText
+                    font.family: backend.readingFontFamily
+                    font.pixelSize: config.fontSize
+                    lineHeight: config.lineSpacing
+                    color: (verseColumn.redLetter && verseRow.modelData.isRedLetter)
+                           ? root.pageRedLetter : root.pageInk
+                    text: "<sup style='font-size:" + Math.max(10, Math.round(config.fontSize * 0.62))
+                          + "px;font-weight:600;color:" + verseColumn.numberColor + ";'>"
+                          + verseRow.modelData.verse + "</sup>&nbsp;"
+                          + (verseRow.modelData.richText || verseRow.modelData.text || "")
+                          + (verseRow.hasNote
+                             ? "&nbsp;<sup style='color:" + verseColumn.numberColor + ";'>&#9998;</sup>"
+                             : "")
+                }
+
+                MouseArea {
+                    id: verseMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.openVerseInspector(verseRow.modelData.verse,
+                                                       verseRow.modelData.text)
+                }
+            }
+        }
+    }
+
     // Visual & interaction state
     property real pageTurnProgress: 0.0
     property bool turningForward: true
@@ -362,7 +563,7 @@ Item {
                         bookChapterPopup.open()
                     }
                     background: Rectangle {
-                        radius: 7
+                        radius: 0
                         color: chapterPickerBtn.hovered
                                ? (root.heirloom ? "#2A2B27" : (root.themeMap.selection || "#E4DFD3"))
                                : (root.heirloom ? "#20211E" : (root.themeMap.paper || "#F4F1EA"))
@@ -437,7 +638,7 @@ Item {
                                 bible.setTranslation(modelData.slug)
                             }
                             background: Rectangle {
-                                radius: 6
+                                radius: 0
                                 color: trBtn.active
                                        ? (root.heirloom ? "#322E24" : (root.themeMap.selection || "#E4DFD3"))
                                        : (trBtn.hovered ? (root.heirloom ? "#242521" : "#12000000") : "transparent")
@@ -465,7 +666,7 @@ Item {
                     focusPolicy: Qt.NoFocus
                     onClicked: root.toggleParallel()
                     background: Rectangle {
-                        radius: 6
+                        radius: 0
                         color: config.bibleParallelSplit
                                ? (root.heirloom ? "#322E24" : (root.themeMap.selection || "#E4DFD3"))
                                : (parallelBtn.hovered ? (root.heirloom ? "#242521" : "#12000000") : "transparent")
@@ -507,7 +708,7 @@ Item {
                                 bible.setSecondaryTranslation(modelData.slug)
                             }
                             background: Rectangle {
-                                radius: 5
+                                radius: 0
                                 color: secTrBtn.active
                                        ? (root.heirloom ? "#2B2D28" : (root.themeMap.selection || "#E4DFD3"))
                                        : "transparent"
@@ -537,7 +738,7 @@ Item {
                     focusPolicy: Qt.NoFocus
                     onClicked: config.setBibleDoubleColumn(!config.bibleDoubleColumn)
                     background: Rectangle {
-                        radius: 6
+                        radius: 0
                         color: colToggleBtn.hovered ? (root.heirloom ? "#262723" : "#12000000") : "transparent"
                         border.color: root.chromeBorder
                         border.width: 1
@@ -561,7 +762,7 @@ Item {
                     focusPolicy: Qt.NoFocus
                     onClicked: config.setBibleParagraphMode(!config.bibleParagraphMode)
                     background: Rectangle {
-                        radius: 6
+                        radius: 0
                         color: paraToggleBtn.hovered ? (root.heirloom ? "#262723" : "#12000000") : "transparent"
                         border.color: root.chromeBorder
                         border.width: 1
@@ -590,7 +791,7 @@ Item {
                     focusPolicy: Qt.NoFocus
                     onClicked: bindingPopup.open()
                     background: Rectangle {
-                        radius: 6
+                        radius: 0
                         color: bindingBtn.hovered ? "#262723" : "#1E1F1C"
                         border.color: root.bindingGold
                         border.width: 1
@@ -625,7 +826,7 @@ Item {
                     focusPolicy: Qt.NoFocus
                     onClicked: root.toggleHeirloom()
                     background: Rectangle {
-                        radius: 6
+                        radius: 0
                         color: root.heirloom ? "#2D281E" : (heirloomBtn.hovered ? "#12000000" : "transparent")
                         border.color: root.heirloom ? root.bindingGold : root.chromeBorder
                         border.width: 1
@@ -650,7 +851,7 @@ Item {
                     focusPolicy: Qt.NoFocus
                     onClicked: root.toggleSidebar()
                     background: Rectangle {
-                        radius: 6
+                        radius: 0
                         color: root.sidebarOpen
                                ? (root.heirloom ? "#322E24" : (root.themeMap.selection || "#E4DFD3"))
                                : (sidebarBtn.hovered ? (root.heirloom ? "#262723" : "#12000000") : "transparent")
@@ -729,7 +930,7 @@ Item {
                         Rectangle {
                             x: -4; y: 11
                             width: parent.width + 8; height: parent.height + 10
-                            radius: 13
+                            radius: 3
                             color: "#36000000"
                         }
                         Rectangle {
@@ -1189,8 +1390,8 @@ Item {
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     anchors.top: parent.top
-                                    anchors.leftMargin: 34
-                                    anchors.rightMargin: 34
+                                    anchors.leftMargin: Math.max(48, Math.round(parent.width * 0.05))
+                                    anchors.rightMargin: Math.max(48, Math.round(parent.width * 0.05))
                                     anchors.topMargin: 12
                                     height: 22
 
@@ -1220,8 +1421,8 @@ Item {
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     anchors.top: runningHeader.bottom
-                                    anchors.leftMargin: 34
-                                    anchors.rightMargin: 34
+                                    anchors.leftMargin: Math.max(48, Math.round(parent.width * 0.05))
+                                    anchors.rightMargin: Math.max(48, Math.round(parent.width * 0.05))
                                     anchors.topMargin: 4
                                     height: 1
                                     color: "#22614F38"
@@ -1235,18 +1436,18 @@ Item {
                                     anchors.top: runningHeader.bottom
                                     anchors.bottom: parent.bottom
                                     anchors.topMargin: 10
-                                    anchors.bottomMargin: 16
+                                    anchors.bottomMargin: 20
                                     opacity: 1.0 - 0.22 * Math.sin(root.pageTurnProgress * Math.PI)
 
                                     // Layout 1: Two-Page Spread (Double Column OR Parallel Split)
                                     RowLayout {
                                         anchors.fill: parent
-                                        anchors.leftMargin: 32
-                                        anchors.rightMargin: 32
-                                        spacing: 48
+                                        anchors.leftMargin: Math.max(48, Math.round(parent.width * 0.055))
+                                        anchors.rightMargin: Math.max(48, Math.round(parent.width * 0.055))
+                                        spacing: 44
                                         visible: config.bibleDoubleColumn || config.bibleParallelSplit
 
-                                        // LEFT PAGE
+                                        // LEFT PAGE - columns 1 and 2 of the chapter
                                         Flickable {
                                             id: leftColFlick
                                             Layout.fillWidth: true
@@ -1272,76 +1473,24 @@ Item {
                                                     bottomPadding: 4
                                                 }
 
-                                                // Paragraph view (left half or primary parallel)
-                                                Text {
-                                                    visible: config.bibleParagraphMode
+                                                RowLayout {
                                                     Layout.fillWidth: true
-                                                    wrapMode: Text.WordWrap
-                                                    textFormat: Text.RichText
-                                                    font.family: backend.readingFontFamily
-                                                    font.pixelSize: config.fontSize
-                                                    lineHeight: config.lineSpacing
-                                                    color: root.pageInk
-                                                    text: root.buildParagraphHtml(
-                                                        config.bibleParallelSplit
-                                                            ? bible.verses
-                                                            : root.sliceVerses(bible.verses, 0, root.splitPoint(bible.verses)),
-                                                        true, true)
-                                                    onLinkActivated: function(link) { root.handleParagraphLink(link) }
-                                                }
+                                                    spacing: 26
 
-                                                // Verse-by-verse view (left half or primary parallel)
-                                                Repeater {
-                                                    model: config.bibleParagraphMode
-                                                           ? []
-                                                           : (config.bibleParallelSplit
-                                                              ? bible.verses
-                                                              : root.sliceVerses(bible.verses, 0, root.splitPoint(bible.verses)))
-                                                    delegate: Rectangle {
-                                                        id: leftVerseRow
-                                                        required property var modelData
-                                                        readonly property string hlColor: root.verseHighlightColor(modelData.verse)
-                                                        readonly property bool hasNote: root.verseNoteText(modelData.verse).length > 0
-                                                        Layout.fillWidth: true
-                                                        Layout.preferredHeight: leftVerseText.implicitHeight + 8
-                                                        radius: 4
-                                                        color: hlColor.length > 0
-                                                               ? Qt.alpha(hlColor, 0.28)
-                                                               : (leftVerseMouse.containsMouse ? "#10614F38" : "transparent")
-
-                                                        Text {
-                                                            id: leftVerseText
-                                                            anchors.left: parent.left
-                                                            anchors.right: parent.right
-                                                            anchors.verticalCenter: parent.verticalCenter
-                                                            anchors.leftMargin: 4
-                                                            anchors.rightMargin: 4
-                                                            wrapMode: Text.WordWrap
-                                                            textFormat: Text.RichText
-                                                            font.family: backend.readingFontFamily
-                                                            font.pixelSize: config.fontSize
-                                                            lineHeight: config.lineSpacing
-                                                            color: leftVerseRow.modelData.isRedLetter ? root.pageRedLetter : root.pageInk
-                                                            text: "<sup style='font-size:" + Math.max(10, Math.round(config.fontSize * 0.62))
-                                                                  + "px;font-weight:600;color:#8C6D3F;'>"
-                                                                  + leftVerseRow.modelData.verse + "</sup>&nbsp;"
-                                                                  + (leftVerseRow.modelData.richText || leftVerseRow.modelData.text || "")
-                                                                  + (leftVerseRow.hasNote ? "&nbsp;<sup style='color:#8C6D3F;'>&#9998;</sup>" : "")
-                                                        }
-
-                                                        MouseArea {
-                                                            id: leftVerseMouse
-                                                            anchors.fill: parent
-                                                            hoverEnabled: true
-                                                            cursorShape: Qt.PointingHandCursor
-                                                            onClicked: root.openVerseInspector(leftVerseRow.modelData.verse, leftVerseRow.modelData.text)
-                                                        }
+                                                    VerseColumn {
+                                                        verses: config.bibleParallelSplit
+                                                                ? bible.verses
+                                                                : root.verseChunks(4)[0]
+                                                    }
+                                                    VerseColumn {
+                                                        visible: config.bibleDoubleColumn && !config.bibleParallelSplit
+                                                        verses: root.verseChunks(4)[1]
                                                     }
                                                 }
                                             }
                                         }
 
-                                        // RIGHT PAGE
+                                        // RIGHT PAGE - columns 3 and 4 of the chapter
                                         Flickable {
                                             id: rightColFlick
                                             Layout.fillWidth: true
@@ -1367,68 +1516,18 @@ Item {
                                                     bottomPadding: 4
                                                 }
 
-                                                Text {
-                                                    visible: config.bibleParagraphMode
+                                                RowLayout {
                                                     Layout.fillWidth: true
-                                                    wrapMode: Text.WordWrap
-                                                    textFormat: Text.RichText
-                                                    font.family: backend.readingFontFamily
-                                                    font.pixelSize: config.fontSize
-                                                    lineHeight: config.lineSpacing
-                                                    color: root.pageInk
-                                                    text: root.buildParagraphHtml(
-                                                        config.bibleParallelSplit
-                                                            ? bible.secondaryVerses
-                                                            : root.sliceVerses(bible.verses, root.splitPoint(bible.verses), bible.verses.length),
-                                                        config.bibleParallelSplit, true)
-                                                    onLinkActivated: function(link) { root.handleParagraphLink(link) }
-                                                }
+                                                    spacing: 26
 
-                                                Repeater {
-                                                    model: config.bibleParagraphMode
-                                                           ? []
-                                                           : (config.bibleParallelSplit
-                                                              ? bible.secondaryVerses
-                                                              : root.sliceVerses(bible.verses, root.splitPoint(bible.verses), bible.verses.length))
-                                                    delegate: Rectangle {
-                                                        id: rightVerseRow
-                                                        required property var modelData
-                                                        readonly property string hlColor: root.verseHighlightColor(modelData.verse)
-                                                        readonly property bool hasNote: root.verseNoteText(modelData.verse).length > 0
-                                                        Layout.fillWidth: true
-                                                        Layout.preferredHeight: rightVerseText.implicitHeight + 8
-                                                        radius: 4
-                                                        color: hlColor.length > 0
-                                                               ? Qt.alpha(hlColor, 0.28)
-                                                               : (rightVerseMouse.containsMouse ? "#10614F38" : "transparent")
-
-                                                        Text {
-                                                            id: rightVerseText
-                                                            anchors.left: parent.left
-                                                            anchors.right: parent.right
-                                                            anchors.verticalCenter: parent.verticalCenter
-                                                            anchors.leftMargin: 4
-                                                            anchors.rightMargin: 4
-                                                            wrapMode: Text.WordWrap
-                                                            textFormat: Text.RichText
-                                                            font.family: backend.readingFontFamily
-                                                            font.pixelSize: config.fontSize
-                                                            lineHeight: config.lineSpacing
-                                                            color: rightVerseRow.modelData.isRedLetter ? root.pageRedLetter : root.pageInk
-                                                            text: "<sup style='font-size:" + Math.max(10, Math.round(config.fontSize * 0.62))
-                                                                  + "px;font-weight:600;color:#8C6D3F;'>"
-                                                                  + rightVerseRow.modelData.verse + "</sup>&nbsp;"
-                                                                  + (rightVerseRow.modelData.richText || rightVerseRow.modelData.text || "")
-                                                                  + (rightVerseRow.hasNote ? "&nbsp;<sup style='color:#8C6D3F;'>&#9998;</sup>" : "")
-                                                        }
-
-                                                        MouseArea {
-                                                            id: rightVerseMouse
-                                                            anchors.fill: parent
-                                                            hoverEnabled: true
-                                                            cursorShape: Qt.PointingHandCursor
-                                                            onClicked: root.openVerseInspector(rightVerseRow.modelData.verse, rightVerseRow.modelData.text)
-                                                        }
+                                                    VerseColumn {
+                                                        verses: config.bibleParallelSplit
+                                                                ? bible.secondaryVerses
+                                                                : root.verseChunks(4)[2]
+                                                    }
+                                                    VerseColumn {
+                                                        visible: config.bibleDoubleColumn && !config.bibleParallelSplit
+                                                        verses: root.verseChunks(4)[3]
                                                     }
                                                 }
                                             }
@@ -1447,7 +1546,7 @@ Item {
 
                                         ColumnLayout {
                                             id: heirloomSingleCol
-                                            width: Math.min(heirloomSingleFlick.width - 80, config.columnWidth)
+                                            width: Math.min(heirloomSingleFlick.width - 96, config.columnWidth)
                                             anchors.horizontalCenter: parent.horizontalCenter
                                             spacing: 6
 
@@ -1529,10 +1628,11 @@ Item {
 
                     ColumnLayout {
                         id: einkBibleColumn
-                        width: Math.min(primaryFlick.width - 64,
+                        readonly property real sideMargin: Math.max(88, Math.round(primaryFlick.width * 0.09))
+                        width: Math.min(primaryFlick.width - sideMargin * 2,
                                         (config.bibleParallelSplit || config.bibleDoubleColumn)
-                                            ? Math.min(1160, primaryFlick.width - 64)
-                                            : config.columnWidth)
+                                            ? Math.min(1180, primaryFlick.width - sideMargin * 2)
+                                            : Math.min(config.columnWidth, primaryFlick.width - sideMargin * 2))
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: 28
                         spacing: 14
@@ -1569,149 +1669,28 @@ Item {
                             }
                         }
 
-                        // Parallel split or single column in E-Ink mode
+                        // Single, double or parallel columns for the e-ink page
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 32
+                            spacing: 34
 
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.alignment: Qt.AlignTop
-                                spacing: 6
-
-                                Label {
-                                    visible: config.bibleParallelSplit
-                                    text: root.translationLabel(bible.currentTranslation)
-                                    color: root.chromeAccent
-                                    font.pixelSize: 11
-                                    font.weight: Font.DemiBold
-                                    font.letterSpacing: 1.1
-                                }
-
-                                Text {
-                                    visible: config.bibleParagraphMode
-                                    Layout.fillWidth: true
-                                    wrapMode: Text.WordWrap
-                                    textFormat: Text.RichText
-                                    font.family: backend.readingFontFamily
-                                    font.pixelSize: config.fontSize
-                                    lineHeight: config.lineSpacing
-                                    color: root.pageInk
-                                    text: root.buildParagraphHtml(bible.verses, true, true)
-                                    onLinkActivated: function(link) { root.handleParagraphLink(link) }
-                                }
-
-                                Repeater {
-                                    model: config.bibleParagraphMode ? [] : bible.verses
-                                    delegate: Rectangle {
-                                        id: einkRow
-                                        required property var modelData
-                                        readonly property string hlColor: root.verseHighlightColor(modelData.verse)
-                                        readonly property bool hasNote: root.verseNoteText(modelData.verse).length > 0
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: einkText.implicitHeight + 10
-                                        radius: 5
-                                        color: hlColor.length > 0
-                                               ? Qt.alpha(hlColor, root.themeMap.isDark ? 0.24 : 0.30)
-                                               : (einkMouse.containsMouse ? (root.themeMap.selection || "#14000000") : "transparent")
-
-                                        Text {
-                                            id: einkText
-                                            anchors.left: parent.left
-                                            anchors.right: parent.right
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            anchors.leftMargin: 6
-                                            anchors.rightMargin: 6
-                                            wrapMode: Text.WordWrap
-                                            textFormat: Text.RichText
-                                            font.family: backend.readingFontFamily
-                                            font.pixelSize: config.fontSize
-                                            lineHeight: config.lineSpacing
-                                            color: einkRow.modelData.isRedLetter ? root.pageRedLetter : root.pageInk
-                                            text: "<sup style='font-size:" + Math.max(10, Math.round(config.fontSize * 0.62))
-                                                  + "px;font-weight:600;color:" + root.chromeAccent + ";'>"
-                                                  + einkRow.modelData.verse + "</sup>&nbsp;"
-                                                  + (einkRow.modelData.richText || einkRow.modelData.text || "")
-                                                  + (einkRow.hasNote ? "&nbsp;<sup style='color:" + root.chromeAccent + ";'>&#9998;</sup>" : "")
-                                        }
-
-                                        MouseArea {
-                                            id: einkMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: root.openVerseInspector(einkRow.modelData.verse, einkRow.modelData.text)
-                                        }
-                                    }
-                                }
+                            VerseColumn {
+                                verses: config.bibleParallelSplit
+                                        ? bible.verses
+                                        : (config.bibleDoubleColumn
+                                           ? root.verseChunks(2)[0]
+                                           : bible.verses)
+                                showColumnLabel: config.bibleParallelSplit
+                                columnLabel: root.translationLabel(bible.currentTranslation)
                             }
 
-                            // Secondary parallel column in E-Ink mode
-                            ColumnLayout {
-                                visible: config.bibleParallelSplit
-                                Layout.fillWidth: true
-                                Layout.alignment: Qt.AlignTop
-                                spacing: 6
-
-                                Label {
-                                    text: root.translationLabel(bible.secondaryTranslation)
-                                    color: root.chromeAccent
-                                    font.pixelSize: 11
-                                    font.weight: Font.DemiBold
-                                    font.letterSpacing: 1.1
-                                }
-
-                                Text {
-                                    visible: config.bibleParagraphMode
-                                    Layout.fillWidth: true
-                                    wrapMode: Text.WordWrap
-                                    textFormat: Text.RichText
-                                    font.family: backend.readingFontFamily
-                                    font.pixelSize: config.fontSize
-                                    lineHeight: config.lineSpacing
-                                    color: root.pageInk
-                                    text: root.buildParagraphHtml(bible.secondaryVerses, true, true)
-                                    onLinkActivated: function(link) { root.handleParagraphLink(link) }
-                                }
-
-                                Repeater {
-                                    model: config.bibleParagraphMode ? [] : bible.secondaryVerses
-                                    delegate: Rectangle {
-                                        id: einkSecRow
-                                        required property var modelData
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: einkSecText.implicitHeight + 10
-                                        radius: 5
-                                        color: einkSecMouse.containsMouse ? (root.themeMap.selection || "#14000000") : "transparent"
-
-                                        Text {
-                                            id: einkSecText
-                                            anchors.left: parent.left
-                                            anchors.right: parent.right
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            anchors.leftMargin: 6
-                                            anchors.rightMargin: 6
-                                            wrapMode: Text.WordWrap
-                                            textFormat: Text.RichText
-                                            font.family: backend.readingFontFamily
-                                            font.pixelSize: config.fontSize
-                                            lineHeight: config.lineSpacing
-                                            color: einkSecRow.modelData.isRedLetter ? root.pageRedLetter : root.pageInk
-                                            text: "<sup style='font-size:" + Math.max(10, Math.round(config.fontSize * 0.62))
-                                                  + "px;font-weight:600;color:" + root.chromeAccent + ";'>"
-                                                  + einkSecRow.modelData.verse + "</sup>&nbsp;"
-                                                  + (einkSecRow.modelData.richText || einkSecRow.modelData.text || "")
-                                        }
-
-                                        MouseArea {
-                                            id: einkSecMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: root.openVerseInspector(einkSecRow.modelData.verse, einkSecRow.modelData.text)
-                                        }
-                                    }
-                                }
+                            VerseColumn {
+                                visible: config.bibleParallelSplit || config.bibleDoubleColumn
+                                verses: config.bibleParallelSplit
+                                        ? bible.secondaryVerses
+                                        : root.verseChunks(2)[1]
+                                showColumnLabel: config.bibleParallelSplit
+                                columnLabel: root.translationLabel(bible.secondaryTranslation)
                             }
                         }
 
@@ -1736,6 +1715,68 @@ Item {
                     }
                 }
 
+                // Outside-margin page-turn zones. They sit clear of the
+                // Scripture text, so a click here never selects a verse.
+                Item {
+                    id: pageTurnZones
+                    anchors.fill: parent
+                    z: 4
+
+                    readonly property real zoneWidth: Math.max(44, Math.min(88, Math.round(width * 0.055)))
+
+                    MouseArea {
+                        objectName: "biblePrevPageZone"
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: pageTurnZones.zoneWidth
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.prevPage()
+
+                        Rectangle {
+                            anchors.fill: parent
+                            color: root.heirloom ? "#12FFFFFF" : "#0A000000"
+                            opacity: parent.containsMouse ? 1.0 : 0.0
+                            Behavior on opacity { NumberAnimation { duration: 140 } }
+                        }
+                        Label {
+                            anchors.centerIn: parent
+                            text: "\u2039"
+                            font.pixelSize: 22
+                            color: root.chromeInkMuted
+                            opacity: parent.containsMouse ? 0.85 : 0.0
+                            Behavior on opacity { NumberAnimation { duration: 140 } }
+                        }
+                    }
+
+                    MouseArea {
+                        objectName: "bibleNextPageZone"
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: pageTurnZones.zoneWidth
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.nextPage()
+
+                        Rectangle {
+                            anchors.fill: parent
+                            color: root.heirloom ? "#12FFFFFF" : "#0A000000"
+                            opacity: parent.containsMouse ? 1.0 : 0.0
+                            Behavior on opacity { NumberAnimation { duration: 140 } }
+                        }
+                        Label {
+                            anchors.centerIn: parent
+                            text: "\u203A"
+                            font.pixelSize: 22
+                            color: root.chromeInkMuted
+                            opacity: parent.containsMouse ? 0.85 : 0.0
+                            Behavior on opacity { NumberAnimation { duration: 140 } }
+                        }
+                    }
+                }
+
                 // Loading / Network status pill
                 Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -1744,7 +1785,7 @@ Item {
                     visible: bible.loading || bible.errorMessage.length > 0
                     width: statusRow.implicitWidth + 24
                     height: 30
-                    radius: 15
+                    radius: 2
                     color: root.heirloom ? "#DD1E1F1C" : (root.themeMap.surface || "#ECE9E2")
                     border.color: root.chromeBorder
                     border.width: 1
@@ -1815,7 +1856,7 @@ Item {
                                 focusPolicy: Qt.NoFocus
                                 onClicked: root.sidebarTab = index
                                 background: Rectangle {
-                                    radius: 6
+                                    radius: 0
                                     color: sTabBtn.active
                                            ? (root.heirloom ? "#2A2922" : (root.themeMap.selection || "#E2DDD1"))
                                            : "transparent"
@@ -1869,7 +1910,7 @@ Item {
                                     required property var modelData
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: noteCardCol.implicitHeight + 16
-                                    radius: 7
+                                    radius: 0
                                     color: root.heirloom ? "#222320" : (root.themeMap.paper || "#F4F1EA")
                                     border.color: root.chromeBorder
                                     border.width: 1
@@ -1966,7 +2007,7 @@ Item {
                                     required property var modelData
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: hlCardRow.implicitHeight + 14
-                                    radius: 7
+                                    radius: 0
                                     color: root.heirloom ? "#222320" : (root.themeMap.paper || "#F4F1EA")
                                     border.color: root.chromeBorder
                                     border.width: 1
@@ -2054,7 +2095,7 @@ Item {
                             required property var modelData
                             width: ListView.view.width
                             height: xrefCol.implicitHeight + 16
-                            radius: 7
+                            radius: 0
                             color: xrefMouse.containsMouse
                                    ? (root.heirloom ? "#282924" : (root.themeMap.selection || "#E2DDD1"))
                                    : (root.heirloom ? "#222320" : (root.themeMap.paper || "#F4F1EA"))
@@ -2156,7 +2197,7 @@ Item {
                                 required property var modelData
                                 width: ListView.view.width
                                 height: searchCol.implicitHeight + 14
-                                radius: 7
+                                radius: 0
                                 color: searchMouse.containsMouse
                                        ? (root.heirloom ? "#282924" : (root.themeMap.selection || "#E2DDD1"))
                                        : (root.heirloom ? "#222320" : (root.themeMap.paper || "#F4F1EA"))
@@ -2227,7 +2268,7 @@ Item {
         padding: 18
 
         background: Rectangle {
-            radius: 12
+            radius: 4
             color: root.heirloom ? "#1C1D1A" : (root.themeMap.surface || "#EFECE5")
             border.color: root.chromeBorder
             border.width: 1
@@ -2438,7 +2479,7 @@ Item {
         padding: 18
 
         background: Rectangle {
-            radius: 12
+            radius: 4
             color: "#1B1C19"
             border.color: root.bindingGold
             border.width: 1
@@ -2472,7 +2513,7 @@ Item {
                             Layout.alignment: Qt.AlignHCenter
                             Layout.preferredWidth: 42
                             Layout.preferredHeight: 42
-                            radius: 21
+                            radius: 4
                             color: swCol.modelData.leatherTop || "#1E3557"
                             border.color: swCol.active ? (swCol.modelData.goldFoil || "#E5C168") : "#44FFFFFF"
                             border.width: swCol.active ? 2.5 : 1
@@ -2602,6 +2643,7 @@ Item {
     // =========================================================================
     Popup {
         id: versePopup
+        onClosed: root.forceActiveFocus()
         anchors.centerIn: Overlay.overlay
         width: Math.min(root.width - 48, 440)
         modal: true
@@ -2609,7 +2651,7 @@ Item {
         padding: 18
 
         background: Rectangle {
-            radius: 12
+            radius: 4
             color: root.heirloom ? "#1C1D1A" : (root.themeMap.surface || "#EFECE5")
             border.color: root.chromeBorder
             border.width: 1
@@ -2668,7 +2710,7 @@ Item {
                         readonly property bool active: root.verseHighlightColor(root.selectedVerseNumber) === modelData.color
                         Layout.preferredWidth: 26
                         Layout.preferredHeight: 26
-                        radius: 13
+                        radius: 3
                         color: modelData.color
                         border.color: active ? root.chromeInk : "#44000000"
                         border.width: active ? 2 : 1

@@ -58,12 +58,83 @@ Item {
     readonly property color phosphorGlow: phosphor && phosphor.glow ? phosphor.glow : "#FF9E00"
 
     property bool syncingContent: false
+    // False until the note text is in the editor. Styling the document fires a
+    // textChanged before that, which must never write an empty buffer back.
+    property bool contentReady: false
     property bool syncingSearch: false
     property int cursorLine: 1
     property int cursorCol: 1
     property bool recentlySaved: false
     property real crtTime: 0.0
     property string lastNotePath: ""
+    // The rendered Markdown is copied in on a short delay, so a keystroke does
+    // not run the Markdown parser and a full rich-text layout every time.
+    property string previewHtml: ""
+
+    // Live Markdown styling in the editor itself (headings, lists, quotes,
+    // inline bold/italic/code). The C++ highlighter keeps one per document.
+    function applyMarkdownStyle() {
+        if (!editor.textDocument)
+            return
+        backend.styleMarkdown(editor.textDocument, root.phosphorInk, root.phosphorGlow, root.phosphorMuted)
+    }
+
+    onPhosphorInkChanged: applyMarkdownStyle()
+    onPhosphorGlowChanged: applyMarkdownStyle()
+    onPhosphorMutedChanged: applyMarkdownStyle()
+
+    Timer {
+        id: metricsTimer
+        interval: 40
+        repeat: false
+        onTriggered: root.updateCursorMetrics()
+    }
+
+    Timer {
+        id: previewTimer
+        interval: 140
+        repeat: false
+        onTriggered: root.previewHtml = notes.renderedHtml
+    }
+
+    onPreviewOpenChanged: {
+        if (previewOpen) {
+            previewTimer.stop()
+            root.previewHtml = notes.renderedHtml
+        }
+    }
+
+    // Return continues a list (-, *, +, 1., - [ ]) and an empty item ends it.
+    function continueMarkdownList() {
+        if (editor.selectionStart !== editor.selectionEnd)
+            return false
+        const pos = editor.cursorPosition
+        const txt = editor.text
+        const lineStart = txt.lastIndexOf("\n", Math.max(0, pos - 1)) + 1
+        const before = txt.slice(lineStart, pos)
+        const m = before.match(/^(\s*)(?:([-*+])\s+\[([ xX])\]\s+|([-*+])\s+|(\d+)([.)])\s+|(>\s?))/)
+        if (!m)
+            return false
+        const indent = m[1] || ""
+        const rest = before.slice(m[0].length)
+        if (rest.trim().length === 0) {
+            editor.remove(lineStart, pos)
+            editor.insert(lineStart, "\n")
+            editor.cursorPosition = lineStart + 1
+            return true
+        }
+        let marker = ""
+        if (m[2] !== undefined)
+            marker = m[3] !== undefined ? (m[2] + " [ ] ") : (m[2] + " ")
+        else if (m[5] !== undefined)
+            marker = (parseInt(m[5], 10) + 1) + m[6] + " "
+        else if (m[7] !== undefined)
+            marker = m[7]
+        const insert = "\n" + indent + marker
+        editor.insert(pos, insert)
+        editor.cursorPosition = pos + insert.length
+        return true
+    }
 
     function currentLineIndex() {
         const pos = Math.max(0, Math.min(editor.cursorPosition, editor.text.length))
@@ -219,6 +290,9 @@ Item {
         searchField.text = notes.searchQuery
         root.syncingSearch = false
         updateCursorMetrics()
+        root.previewHtml = notes.renderedHtml
+        root.applyMarkdownStyle()
+        root.contentReady = true
     }
 
     Connections {
@@ -239,6 +313,8 @@ Item {
                 }
                 root.syncingContent = false
                 root.updateCursorMetrics()
+                if (root.previewOpen)
+                    previewTimer.restart()
             }
         }
 
@@ -275,10 +351,15 @@ Item {
         onTriggered: root.recentlySaved = false
     }
 
-    // Lightweight CRT time driver — runs ONLY when CRT + flicker are active and view is visible
-    FrameAnimation {
+    // Lightweight CRT time driver. Flicker only needs about 24 steps a second;
+    // re-running the full-screen CRT shader every frame cost more than the
+    // effect is worth while typing.
+    Timer {
+        id: crtFlickerTimer
+        interval: 42
+        repeat: true
         running: config.crtEnabled && config.crtFlicker > 0.01 && root.visible
-        onTriggered: root.crtTime = (root.crtTime + Math.min(frameTime, 0.05)) % 3600.0
+        onTriggered: root.crtTime = (root.crtTime + 0.042) % 3600.0
     }
 
     // Outer CRT monitor bezel housing
@@ -387,12 +468,12 @@ Item {
                                             required property var modelData
                                             Layout.preferredHeight: 22
                                             Layout.preferredWidth: actionLabel.implicitWidth + 12
-                                            radius: 3
+                                            radius: 0
                                             color: actionMouse.containsMouse
                                                    ? Qt.rgba(root.phosphorInk.r, root.phosphorInk.g, root.phosphorInk.b, 0.2)
                                                    : "transparent"
-                                            border.width: 1
-                                            border.color: actionMouse.containsMouse ? root.phosphorInk : root.phosphorBorder
+                                            border.width: actionMouse.containsMouse ? 1 : 0
+                                            border.color: root.phosphorInk
 
                                             Label {
                                                 id: actionLabel
@@ -431,7 +512,7 @@ Item {
                                 Rectangle {
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 30
-                                    radius: 4
+                                    radius: 0
                                     color: root.phosphorBg
                                     border.width: 1
                                     border.color: searchField.activeFocus ? root.phosphorInk : root.phosphorBorder
@@ -513,7 +594,7 @@ Item {
                                         readonly property bool isActive: modelData.path === notes.currentPath
                                         width: notesList.width
                                         height: 54
-                                        radius: 4
+                                        radius: 0
                                         color: isActive
                                                ? Qt.rgba(root.phosphorSelection.r, root.phosphorSelection.g, root.phosphorSelection.b, 0.75)
                                                : (noteMouse.containsMouse
@@ -752,16 +833,22 @@ Item {
                                     }
 
                                     onTextChanged: {
+                                        if (!root.contentReady)
+                                            return
                                         if (!root.syncingContent && notes.content !== text) {
                                             root.syncingContent = true
                                             notes.content = text
                                             root.syncingContent = false
                                         }
-                                        root.updateCursorMetrics()
+                                        // Cheap status strip: recompute line/col at most
+                                        // every 40 ms, not on every single keystroke.
+                                        metricsTimer.restart()
+                                        if (root.previewOpen)
+                                            previewTimer.restart()
                                     }
 
                                     onCursorPositionChanged: {
-                                        root.updateCursorMetrics()
+                                        metricsTimer.restart()
                                         root.ensureCursorVisible()
                                     }
 
@@ -769,8 +856,9 @@ Item {
                                         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
                                         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
 
-                                        // Mechanical switch procedural audio
-                                        if (!root.isModifierKey(event.key)) {
+                                        // Mechanical switch procedural audio (once per press,
+                                        // not once per auto-repeat).
+                                        if (!event.isAutoRepeat && !root.isModifierKey(event.key)) {
                                             if (event.key === Qt.Key_Space) {
                                                 audio.playSpacebar()
                                             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
@@ -779,6 +867,16 @@ Item {
                                                 audio.playBackspace()
                                             } else {
                                                 audio.playKeyClick(Math.abs(event.key) % 6)
+                                            }
+                                        }
+
+                                        // Markdown editing: Return continues the list
+                                        // or task box the caret is in.
+                                        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                                                && !ctrl && !shift) {
+                                            if (root.continueMarkdownList()) {
+                                                event.accepted = true
+                                                return
                                             }
                                         }
 
@@ -932,7 +1030,7 @@ Item {
                                         color: root.phosphorInk
                                         lineHeight: Math.max(1.1, config.lineSpacing)
                                         lineHeightMode: Text.ProportionalHeight
-                                        text: root.buildPreviewHtml(notes.renderedHtml)
+                                        text: root.buildPreviewHtml(root.previewHtml)
                                         onLinkActivated: function(link) {
                                             Qt.openUrlExternally(link)
                                         }
@@ -1029,12 +1127,9 @@ Item {
                             Rectangle {
                                 Layout.preferredHeight: 22
                                 Layout.preferredWidth: filesChipLbl.implicitWidth + 12
-                                radius: 3
-                                color: root.sidebarOpen
-                                       ? Qt.rgba(root.phosphorInk.r, root.phosphorInk.g, root.phosphorInk.b, 0.2)
-                                       : "transparent"
-                                border.width: 1
-                                border.color: root.sidebarOpen ? root.phosphorInk : root.phosphorBorder
+                                radius: 0
+                                color: "transparent"
+                                border.width: 0
 
                                 Label {
                                     id: filesChipLbl
@@ -1059,12 +1154,9 @@ Item {
                             Rectangle {
                                 Layout.preferredHeight: 22
                                 Layout.preferredWidth: previewChipLbl.implicitWidth + 12
-                                radius: 3
-                                color: root.previewOpen
-                                       ? Qt.rgba(root.phosphorInk.r, root.phosphorInk.g, root.phosphorInk.b, 0.2)
-                                       : "transparent"
-                                border.width: 1
-                                border.color: root.previewOpen ? root.phosphorInk : root.phosphorBorder
+                                radius: 0
+                                color: "transparent"
+                                border.width: 0
 
                                 Label {
                                     id: previewChipLbl
@@ -1097,10 +1189,9 @@ Item {
                             Rectangle {
                                 Layout.preferredHeight: 22
                                 Layout.preferredWidth: phosphorPillRow.implicitWidth + 8
-                                radius: 3
-                                color: root.phosphorBg
-                                border.width: 1
-                                border.color: root.phosphorBorder
+                                radius: 0
+                                color: "transparent"
+                                border.width: 0
 
                                 RowLayout {
                                     id: phosphorPillRow
@@ -1120,7 +1211,7 @@ Item {
                                             readonly property bool selected: root.phosphorId === modelData.id
                                             Layout.preferredHeight: 18
                                             Layout.preferredWidth: phChipLabel.implicitWidth + 10
-                                            radius: 2
+                                            radius: 0
                                             color: selected
                                                    ? Qt.rgba(root.phosphorInk.r, root.phosphorInk.g, root.phosphorInk.b, 0.24)
                                                    : "transparent"
@@ -1153,12 +1244,9 @@ Item {
                             Rectangle {
                                 Layout.preferredHeight: 22
                                 Layout.preferredWidth: crtChipLbl.implicitWidth + 12
-                                radius: 3
-                                color: config.crtEnabled
-                                       ? Qt.rgba(root.phosphorInk.r, root.phosphorInk.g, root.phosphorInk.b, 0.22)
-                                       : "transparent"
-                                border.width: 1
-                                border.color: config.crtEnabled ? root.phosphorInk : root.phosphorBorder
+                                radius: 0
+                                color: "transparent"
+                                border.width: 0
 
                                 Label {
                                     id: crtChipLbl
@@ -1190,12 +1278,9 @@ Item {
                             Rectangle {
                                 Layout.preferredHeight: 22
                                 Layout.preferredWidth: trailChipLbl.implicitWidth + 12
-                                radius: 3
-                                color: config.cursorTrailEnabled
-                                       ? Qt.rgba(root.phosphorInk.r, root.phosphorInk.g, root.phosphorInk.b, 0.22)
-                                       : "transparent"
-                                border.width: 1
-                                border.color: config.cursorTrailEnabled ? root.phosphorInk : root.phosphorBorder
+                                radius: 0
+                                color: "transparent"
+                                border.width: 0
 
                                 Label {
                                     id: trailChipLbl
@@ -1222,12 +1307,9 @@ Item {
                             Rectangle {
                                 Layout.preferredHeight: 22
                                 Layout.preferredWidth: sfxChipLbl.implicitWidth + 12
-                                radius: 3
-                                color: config.soundEnabled
-                                       ? Qt.rgba(root.phosphorInk.r, root.phosphorInk.g, root.phosphorInk.b, 0.22)
-                                       : "transparent"
-                                border.width: 1
-                                border.color: config.soundEnabled ? root.phosphorInk : root.phosphorBorder
+                                radius: 0
+                                color: "transparent"
+                                border.width: 0
 
                                 Label {
                                     id: sfxChipLbl

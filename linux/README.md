@@ -1,6 +1,6 @@
 # Seeker Linux
 
-A calm, native C++20 / Qt 6 Quick desktop workspace for Linux (built for Arch Linux & Omarchy / Hyprland) combining four distraction-free reading and writing environments in a single fast binary.
+A calm, native C++17 / Qt 6 Quick desktop workspace for Linux (built for Arch Linux & Omarchy / Hyprland) combining four distraction-free reading and writing environments in a single fast binary.
 
 Created by **mumeez**.
 
@@ -71,7 +71,7 @@ Seeker uses a plain-text Ghostty-style `key = value` file at `~/.config/seeker/c
 
 ```ini
 # Appearance & Typography
-theme = carta-day                  # carta-day, carta-warm, carta-sepia, carta-sage, carta-slate, carta-night, carta-oled, carta-amber
+theme = carta-day                  # carta-day, kindle-warm, remarkable-matte, cotton-rag, sage-stone, book-paper, eink-night, amber-lamp
 font = charter                     # charter, baskerville, georgia, sans, mono
 font-size = 19                     # 13..30
 line-spacing = 1.62                # 1.20..2.20
@@ -124,7 +124,7 @@ bible-parallel-split = false
 ### Dependencies (Arch Linux / Omarchy)
 
 ```bash
-sudo pacman -S cmake qt6-base qt6-declarative qt6-multimedia qt6-shadertools libzip poppler-qt6 md4c
+sudo pacman -S cmake qt6-base qt6-declarative qt6-multimedia qt6-shadertools qt6-svg libzip poppler-qt6 md4c
 ```
 
 ### Build & Run Tests

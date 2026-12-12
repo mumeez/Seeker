@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import QtQuick.Window
 
 Item {
     id: root
@@ -123,6 +124,48 @@ Item {
     readonly property int spreadLeftDepth: Math.round(6 + readingProgressRatio * 9)
     readonly property int spreadRightDepth: Math.round(15 - readingProgressRatio * 9)
 
+    // Single reading-column switch shared with the Bible view.
+    readonly property bool twoColumn: config.bibleDoubleColumn
+
+    function textFieldHasFocus() {
+        var item = root.Window.activeFocusItem
+        if (!item)
+            return false
+        return item.cursorPosition !== undefined
+    }
+
+    // Split a rich-text chapter into two balanced halves at block boundaries,
+    // so a page can show two real text columns. Returns ["", ""] when the
+    // chapter is too short or has no safe split point.
+    function splitHtmlHalves(html) {
+        if (!html || html.length < 80)
+            return ["", ""]
+        var marks = []
+        var re = /<\/(p|h[1-6]|li|blockquote|div|tr)>|<br\s*\/?>/gi
+        var m = re.exec(html)
+        while (m !== null) {
+            marks.push(m.index + m[0].length)
+            m = re.exec(html)
+        }
+        if (marks.length < 2)
+            return ["", ""]
+        var half = html.length / 2
+        var cut = -1
+        for (var i = 0; i < marks.length; ++i) {
+            if (marks[i] >= half) {
+                cut = marks[i]
+                break
+            }
+        }
+        if (cut < 0 || cut >= html.length - 24)
+            return ["", ""]
+        var left = html.substring(0, cut)
+        var right = html.substring(cut)
+        if (left.trim().length < 24 || right.trim().length < 24)
+            return ["", ""]
+        return [left, right]
+    }
+
     function triggerPageTurn(forward) {
         turningForward = forward
         audio.playPageTurn()
@@ -162,6 +205,19 @@ Item {
         highlightNoteInput.text = ""
         highlightPopup.open()
     }
+
+    // Page turning from the keyboard. These stay disabled unless the reader is
+    // the visible mode and no text field owns the keys.
+    readonly property bool pageKeysReady: root.visible && library.hasActiveBook
+                                          && !root.textFieldHasFocus()
+
+    Shortcut { sequence: "Right"; enabled: root.pageKeysReady; onActivated: root.nextPage() }
+    Shortcut { sequence: "Down"; enabled: root.pageKeysReady; onActivated: root.nextPage() }
+    Shortcut { sequence: "Space"; enabled: root.pageKeysReady; onActivated: root.nextPage() }
+    Shortcut { sequence: "PgDown"; enabled: root.pageKeysReady; onActivated: root.nextPage() }
+    Shortcut { sequence: "Left"; enabled: root.pageKeysReady; onActivated: root.prevPage() }
+    Shortcut { sequence: "Up"; enabled: root.pageKeysReady; onActivated: root.prevPage() }
+    Shortcut { sequence: "PgUp"; enabled: root.pageKeysReady; onActivated: root.prevPage() }
 
     SequentialAnimation {
         id: readerTurnAnim
@@ -292,7 +348,7 @@ Item {
                 Rectangle {
                     Layout.preferredHeight: 22
                     Layout.preferredWidth: countLbl.implicitWidth + 14
-                    radius: 11
+                    radius: 2
                     color: root.themeMap.selection || "#E2DDD1"
                     Label {
                         id: countLbl
@@ -321,7 +377,7 @@ Item {
                     leftPadding: 10
                     rightPadding: 10
                     background: Rectangle {
-                        radius: 6
+                        radius: 2
                         color: root.themeMap.paper || "#F4F1EA"
                         border.color: libSearchField.activeFocus
                                       ? (root.themeMap.accent || "#2C2D29")
@@ -343,7 +399,7 @@ Item {
                         backend.showStatus("Library refreshed")
                     }
                     background: Rectangle {
-                        radius: 6
+                        radius: 2
                         color: refreshLibBtn.hovered
                                ? (root.themeMap.selection || "#E2DDD1")
                                : (root.themeMap.paper || "#F4F1EA")
@@ -370,7 +426,7 @@ Item {
                     focusPolicy: Qt.NoFocus
                     onClicked: importMenu.open()
                     background: Rectangle {
-                        radius: 6
+                        radius: 2
                         color: importMenuBtn.hovered
                                ? Qt.darker(root.themeMap.accent || "#2C2D29", 1.12)
                                : (root.themeMap.accent || "#2C2D29")
@@ -446,7 +502,7 @@ Item {
                     visible: root.continueBook !== null && root.libraryFilter.trim().length === 0
                     Layout.fillWidth: true
                     Layout.preferredHeight: 152
-                    radius: 12
+                    radius: 2
                     color: root.themeMap.surface || "#ECE9E2"
                     border.color: root.themeMap.border || "#D6D1C6"
                     border.width: 1
@@ -460,7 +516,7 @@ Item {
                         Rectangle {
                             Layout.preferredWidth: 82
                             Layout.preferredHeight: 116
-                            radius: 6
+                            radius: 2
                             clip: true
                             color: root.continueBook
                                    ? root.coverPaletteForTitle(root.continueBook.title).bg
@@ -565,7 +621,7 @@ Item {
                                 }
                             }
                             background: Rectangle {
-                                radius: 7
+                                radius: 2
                                 color: resumeBookBtn.hovered
                                        ? Qt.darker(root.themeMap.accent || "#2C2D29", 1.12)
                                        : (root.themeMap.accent || "#2C2D29")
@@ -587,7 +643,7 @@ Item {
                     visible: library.books.length === 0
                     Layout.fillWidth: true
                     Layout.preferredHeight: 320
-                    radius: 14
+                    radius: 2
                     color: root.themeMap.surface || "#ECE9E2"
                     border.color: root.themeMap.border || "#D6D1C6"
                     border.width: 1
@@ -670,7 +726,7 @@ Item {
                                 focusPolicy: Qt.NoFocus
                                 onClicked: backend.importBookFileDialog()
                                 background: Rectangle {
-                                    radius: 7
+                                    radius: 2
                                     color: emptyImportBooksBtn.hovered
                                            ? Qt.darker(root.themeMap.accent || "#2C2D29", 1.12)
                                            : (root.themeMap.accent || "#2C2D29")
@@ -694,7 +750,7 @@ Item {
                                 focusPolicy: Qt.NoFocus
                                 onClicked: backend.importBookFolderDialog()
                                 background: Rectangle {
-                                    radius: 7
+                                    radius: 2
                                     color: emptyImportFolderBtn.hovered
                                            ? (root.themeMap.selection || "#E2DDD1")
                                            : (root.themeMap.paper || "#F4F1EA")
@@ -720,7 +776,7 @@ Item {
                                 focusPolicy: Qt.NoFocus
                                 onClicked: backend.linkBookFolderDialog()
                                 background: Rectangle {
-                                    radius: 7
+                                    radius: 2
                                     color: emptyLinkFolderBtn.hovered
                                            ? (root.themeMap.selection || "#E2DDD1")
                                            : "transparent"
@@ -773,7 +829,7 @@ Item {
 
                                 Rectangle {
                                     anchors.fill: parent
-                                    radius: 10
+                                    radius: 2
                                     color: cardMouse.containsMouse
                                            ? (root.themeMap.surface || "#ECE9E2")
                                            : "transparent"
@@ -791,7 +847,7 @@ Item {
                                         Rectangle {
                                             Layout.fillWidth: true
                                             Layout.preferredHeight: 204
-                                            radius: 7
+                                            radius: 2
                                             clip: true
                                             color: bookCard.pal.bg
                                             border.color: "#2A000000"
@@ -894,7 +950,7 @@ Item {
                                                 anchors.margins: 7
                                                 width: 22
                                                 height: 22
-                                                radius: 11
+                                                radius: 2
                                                 color: removeMouse.containsMouse ? "#C84B4B" : "#BB181816"
                                                 Label {
                                                     anchors.centerIn: parent
@@ -1019,7 +1075,7 @@ Item {
                     focusPolicy: Qt.NoFocus
                     onClicked: root.toggleSidebar()
                     background: Rectangle {
-                        radius: 6
+                        radius: 2
                         color: root.sidebarOpen
                                ? (root.spreadActive ? "#302B20" : (root.themeMap.selection || "#E4DFD3"))
                                : (readerSidebarBtn.hovered ? "#14888888" : "transparent")
@@ -1063,7 +1119,7 @@ Item {
                         focusPolicy: Qt.NoFocus
                         onClicked: root.pdfReflowMode = !root.pdfReflowMode
                         background: Rectangle {
-                            radius: 6
+                            radius: 2
                             color: root.pdfReflowMode
                                    ? (root.spreadActive ? "#302B20" : (root.themeMap.selection || "#E4DFD3"))
                                    : "transparent"
@@ -1119,7 +1175,7 @@ Item {
                     focusPolicy: Qt.NoFocus
                     onClicked: root.toggleSpreadMode()
                     background: Rectangle {
-                        radius: 6
+                        radius: 2
                         color: root.spreadActive ? "#2D281E" : (spreadBtn.hovered ? "#14888888" : "transparent")
                         border.color: root.spreadActive ? root.bindingGold : root.chromeBorder
                         border.width: 1
@@ -1144,7 +1200,7 @@ Item {
                     focusPolicy: Qt.NoFocus
                     onClicked: root.openHighlightDialog("")
                     background: Rectangle {
-                        radius: 6
+                        radius: 2
                         color: hlCaptureBtn.hovered ? "#14888888" : "transparent"
                         border.color: root.chromeBorder
                         border.width: 1
@@ -1231,7 +1287,7 @@ Item {
                                 focusPolicy: Qt.NoFocus
                                 onClicked: root.sidebarTab = index
                                 background: Rectangle {
-                                    radius: 6
+                                    radius: 2
                                     color: rTabBtn.active
                                            ? (root.spreadActive ? "#2B2922" : (root.themeMap.selection || "#E2DDD1"))
                                            : "transparent"
@@ -1266,7 +1322,7 @@ Item {
                             readonly property bool current: modelData.index === library.currentChapterIndex
                             width: ListView.view.width
                             height: 32
-                            radius: 6
+                            radius: 2
                             color: current
                                    ? (root.spreadActive ? "#2D291F" : (root.themeMap.selection || "#E2DDD1"))
                                    : (tocMouse.containsMouse ? "#12888888" : "transparent")
@@ -1312,7 +1368,7 @@ Item {
                             focusPolicy: Qt.NoFocus
                             onClicked: backend.exportAnnotationsDialog()
                             background: Rectangle {
-                                radius: 6
+                                radius: 2
                                 color: exportNotesBtn.hovered
                                        ? Qt.darker(root.chromeAccent, 1.12)
                                        : root.chromeAccent
@@ -1354,7 +1410,7 @@ Item {
                                         required property var modelData
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: bmCol.implicitHeight + 14
-                                        radius: 7
+                                        radius: 2
                                         color: bmMouse.containsMouse
                                                ? (root.spreadActive ? "#282924" : (root.themeMap.selection || "#E2DDD1"))
                                                : (root.spreadActive ? "#222320" : (root.themeMap.paper || "#F4F1EA"))
@@ -1421,7 +1477,7 @@ Item {
                                         required property var modelData
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: rHlRow.implicitHeight + 16
-                                        radius: 7
+                                        radius: 2
                                         color: root.spreadActive ? "#222320" : (root.themeMap.paper || "#F4F1EA")
                                         border.color: root.chromeBorder
                                         border.width: 1
@@ -1548,7 +1604,7 @@ Item {
                                 required property var modelData
                                 width: ListView.view.width
                                 height: bSearchCol.implicitHeight + 14
-                                radius: 7
+                                radius: 2
                                 color: bSearchMouse.containsMouse
                                        ? (root.spreadActive ? "#282924" : (root.themeMap.selection || "#E2DDD1"))
                                        : (root.spreadActive ? "#222320" : (root.themeMap.paper || "#F4F1EA"))
@@ -1614,6 +1670,80 @@ Item {
                     }
                 }
 
+                // Page-turn margins. The empty paper on each side of the reading
+                // column is a click target; it never covers the text.
+                Item {
+                    id: pageTurnMargins
+                    anchors.fill: parent
+                    z: 10
+                    readonly property real contentW: root.spreadActive
+                                                     ? spreadDeskArea.bookW
+                                                     : einkReaderCol.width
+                    readonly property real stripW: Math.max(20, (width - contentW) / 2)
+
+                    Rectangle {
+                        id: prevMargin
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: pageTurnMargins.stripW
+                        color: prevMouse.containsMouse
+                               ? Qt.rgba(root.chromeAccent.r, root.chromeAccent.g, root.chromeAccent.b, 0.05)
+                               : "transparent"
+
+                        Label {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "\u2039"
+                            color: root.chromeInkMuted
+                            font.pixelSize: 24
+                            opacity: prevMouse.containsMouse ? 0.9 : 0.0
+                            Behavior on opacity { NumberAnimation { duration: 120 } }
+                        }
+
+                        MouseArea {
+                            id: prevMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            enabled: library.currentChapterIndex > 0
+                            onClicked: root.prevPage()
+                        }
+                    }
+
+                    Rectangle {
+                        id: nextMargin
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: pageTurnMargins.stripW
+                        color: nextMouse.containsMouse
+                               ? Qt.rgba(root.chromeAccent.r, root.chromeAccent.g, root.chromeAccent.b, 0.05)
+                               : "transparent"
+
+                        Label {
+                            anchors.right: parent.right
+                            anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "\u203A"
+                            color: root.chromeInkMuted
+                            font.pixelSize: 24
+                            opacity: nextMouse.containsMouse ? 0.9 : 0.0
+                            Behavior on opacity { NumberAnimation { duration: 120 } }
+                        }
+
+                        MouseArea {
+                            id: nextMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            enabled: library.currentChapterIndex + 1 < library.chapterCount
+                            onClicked: root.nextPage()
+                        }
+                    }
+                }
+
                 // -------------------------------------------------------------
                 // VIEW A: UNIFIED FOCUSED E-INK READER (!library.bookSpreadMode)
                 // -------------------------------------------------------------
@@ -1661,7 +1791,7 @@ Item {
                             Layout.preferredHeight: pdfSingleImg.status === Image.Ready && pdfSingleImg.sourceSize.width > 0
                                                     ? Math.max(480, width * (pdfSingleImg.sourceSize.height / pdfSingleImg.sourceSize.width))
                                                     : 680
-                            radius: 6
+                            radius: 2
                             color: "#FAF8F3"
                             border.color: root.themeMap.border || "#D6D1C6"
                             border.width: 1
@@ -1687,16 +1817,64 @@ Item {
                         }
 
                         // EPUB / TXT / MD Rich Text OR PDF Reflow Text
-                        Text {
+                        // Single column, or two balanced columns when Double Column is on.
+                        RowLayout {
+                            id: einkTextBody
+                            readonly property var halves: root.splitHtmlHalves(library.currentChapterHtml)
+                            readonly property bool twoCol: root.twoColumn
+                                                          && halves[0].length > 0 && halves[1].length > 0
                             visible: !library.activeBookIsPdf || root.pdfReflowMode
                             Layout.fillWidth: true
-                            wrapMode: Text.WordWrap
-                            textFormat: Text.RichText
-                            font.family: backend.readingFontFamily
-                            font.pixelSize: config.fontSize
-                            lineHeight: config.lineSpacing
-                            color: root.pageInk
-                            text: library.currentChapterHtml
+                            spacing: twoCol ? 26 : 0
+
+                            Text {
+                                visible: !einkTextBody.twoCol
+                                Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignTop
+                                wrapMode: Text.WordWrap
+                                textFormat: Text.RichText
+                                font.family: backend.readingFontFamily
+                                font.pixelSize: config.fontSize
+                                lineHeight: config.lineSpacing
+                                color: root.pageInk
+                                text: library.currentChapterHtml
+                            }
+
+                            Text {
+                                visible: einkTextBody.twoCol
+                                Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignTop
+                                wrapMode: Text.WordWrap
+                                textFormat: Text.RichText
+                                font.family: backend.readingFontFamily
+                                font.pixelSize: config.fontSize
+                                lineHeight: config.lineSpacing
+                                color: root.pageInk
+                                text: einkTextBody.twoCol ? einkTextBody.halves[0] : ""
+                            }
+
+                            Rectangle {
+                                visible: einkTextBody.twoCol
+                                Layout.preferredWidth: 1
+                                Layout.fillHeight: true
+                                Layout.topMargin: 6
+                                Layout.bottomMargin: 6
+                                color: root.chromeBorder
+                                opacity: 0.6
+                            }
+
+                            Text {
+                                visible: einkTextBody.twoCol
+                                Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignTop
+                                wrapMode: Text.WordWrap
+                                textFormat: Text.RichText
+                                font.family: backend.readingFontFamily
+                                font.pixelSize: config.fontSize
+                                lineHeight: config.lineSpacing
+                                color: root.pageInk
+                                text: einkTextBody.twoCol ? einkTextBody.halves[1] : ""
+                            }
                         }
                     }
                 }
@@ -1723,19 +1901,19 @@ Item {
                         Rectangle {
                             x: -9; y: 16
                             width: parent.width + 18; height: parent.height + 14
-                            radius: 14
+                            radius: 2
                             color: "#24000000"
                         }
                         Rectangle {
                             x: -3; y: 9
                             width: parent.width + 6; height: parent.height + 8
-                            radius: 10
+                            radius: 2
                             color: "#3B000000"
                         }
                         Rectangle {
                             x: 0; y: 4
                             width: parent.width; height: parent.height + 3
-                            radius: 8
+                            radius: 2
                             color: "#52000000"
                         }
 
@@ -1949,16 +2127,62 @@ Item {
                                                         : ""
                                             }
 
-                                            Text {
+                                            RowLayout {
+                                                id: spreadLeftBody
+                                                readonly property var halves: root.splitHtmlHalves(library.currentChapterHtml)
+                                                readonly property bool twoCol: root.twoColumn
+                                                                              && halves[0].length > 0 && halves[1].length > 0
                                                 visible: !library.activeBookIsPdf || root.pdfReflowMode
                                                 Layout.fillWidth: true
-                                                wrapMode: Text.WordWrap
-                                                textFormat: Text.RichText
-                                                font.family: backend.readingFontFamily
-                                                font.pixelSize: Math.max(14, config.fontSize - 1)
-                                                lineHeight: config.lineSpacing
-                                                color: root.pageInk
-                                                text: library.currentChapterHtml
+                                                spacing: twoCol ? 18 : 0
+
+                                                Text {
+                                                    visible: !spreadLeftBody.twoCol
+                                                    Layout.fillWidth: true
+                                                    Layout.alignment: Qt.AlignTop
+                                                    wrapMode: Text.WordWrap
+                                                    textFormat: Text.RichText
+                                                    font.family: backend.readingFontFamily
+                                                    font.pixelSize: Math.max(14, config.fontSize - 1)
+                                                    lineHeight: config.lineSpacing
+                                                    color: root.pageInk
+                                                    text: library.currentChapterHtml
+                                                }
+
+                                                Text {
+                                                    visible: spreadLeftBody.twoCol
+                                                    Layout.fillWidth: true
+                                                    Layout.alignment: Qt.AlignTop
+                                                    wrapMode: Text.WordWrap
+                                                    textFormat: Text.RichText
+                                                    font.family: backend.readingFontFamily
+                                                    font.pixelSize: Math.max(14, config.fontSize - 1)
+                                                    lineHeight: config.lineSpacing
+                                                    color: root.pageInk
+                                                    text: spreadLeftBody.twoCol ? spreadLeftBody.halves[0] : ""
+                                                }
+
+                                                Rectangle {
+                                                    visible: spreadLeftBody.twoCol
+                                                    Layout.preferredWidth: 1
+                                                    Layout.fillHeight: true
+                                                    Layout.topMargin: 4
+                                                    Layout.bottomMargin: 4
+                                                    color: "#33614F38"
+                                                }
+
+                                                Text {
+                                                    visible: spreadLeftBody.twoCol
+                                                    Layout.fillWidth: true
+                                                    Layout.alignment: Qt.AlignTop
+                                                    wrapMode: Text.WordWrap
+                                                    textFormat: Text.RichText
+                                                    font.family: backend.readingFontFamily
+                                                    font.pixelSize: Math.max(14, config.fontSize - 1)
+                                                    lineHeight: config.lineSpacing
+                                                    color: root.pageInk
+                                                    text: spreadLeftBody.twoCol ? spreadLeftBody.halves[1] : ""
+                                                }
                                             }
                                         }
                                     }
@@ -2004,16 +2228,63 @@ Item {
                                                         : ""
                                             }
 
-                                            Text {
-                                                visible: (!library.activeBookIsPdf || root.pdfReflowMode) && library.nextChapterHtml.length > 0
+                                            RowLayout {
+                                                id: spreadRightBody
+                                                readonly property var halves: root.splitHtmlHalves(library.nextChapterHtml)
+                                                readonly property bool twoCol: root.twoColumn
+                                                                              && halves[0].length > 0 && halves[1].length > 0
+                                                visible: (!library.activeBookIsPdf || root.pdfReflowMode)
+                                                         && library.nextChapterHtml.length > 0
                                                 Layout.fillWidth: true
-                                                wrapMode: Text.WordWrap
-                                                textFormat: Text.RichText
-                                                font.family: backend.readingFontFamily
-                                                font.pixelSize: Math.max(14, config.fontSize - 1)
-                                                lineHeight: config.lineSpacing
-                                                color: root.pageInk
-                                                text: library.nextChapterHtml
+                                                spacing: twoCol ? 18 : 0
+
+                                                Text {
+                                                    visible: !spreadRightBody.twoCol
+                                                    Layout.fillWidth: true
+                                                    Layout.alignment: Qt.AlignTop
+                                                    wrapMode: Text.WordWrap
+                                                    textFormat: Text.RichText
+                                                    font.family: backend.readingFontFamily
+                                                    font.pixelSize: Math.max(14, config.fontSize - 1)
+                                                    lineHeight: config.lineSpacing
+                                                    color: root.pageInk
+                                                    text: library.nextChapterHtml
+                                                }
+
+                                                Text {
+                                                    visible: spreadRightBody.twoCol
+                                                    Layout.fillWidth: true
+                                                    Layout.alignment: Qt.AlignTop
+                                                    wrapMode: Text.WordWrap
+                                                    textFormat: Text.RichText
+                                                    font.family: backend.readingFontFamily
+                                                    font.pixelSize: Math.max(14, config.fontSize - 1)
+                                                    lineHeight: config.lineSpacing
+                                                    color: root.pageInk
+                                                    text: spreadRightBody.twoCol ? spreadRightBody.halves[0] : ""
+                                                }
+
+                                                Rectangle {
+                                                    visible: spreadRightBody.twoCol
+                                                    Layout.preferredWidth: 1
+                                                    Layout.fillHeight: true
+                                                    Layout.topMargin: 4
+                                                    Layout.bottomMargin: 4
+                                                    color: "#33614F38"
+                                                }
+
+                                                Text {
+                                                    visible: spreadRightBody.twoCol
+                                                    Layout.fillWidth: true
+                                                    Layout.alignment: Qt.AlignTop
+                                                    wrapMode: Text.WordWrap
+                                                    textFormat: Text.RichText
+                                                    font.family: backend.readingFontFamily
+                                                    font.pixelSize: Math.max(14, config.fontSize - 1)
+                                                    lineHeight: config.lineSpacing
+                                                    color: root.pageInk
+                                                    text: spreadRightBody.twoCol ? spreadRightBody.halves[1] : ""
+                                                }
                                             }
 
                                             Label {
@@ -2126,7 +2397,7 @@ Item {
         padding: 18
 
         background: Rectangle {
-            radius: 12
+            radius: 2
             color: root.spreadActive ? "#1C1D1A" : (root.themeMap.surface || "#EFECE5")
             border.color: root.chromeBorder
             border.width: 1
@@ -2205,7 +2476,7 @@ Item {
                         readonly property bool active: root.selectedHighlightColor === modelData.color
                         Layout.preferredWidth: 24
                         Layout.preferredHeight: 24
-                        radius: 12
+                        radius: 2
                         color: modelData.color
                         border.color: active ? root.chromeInk : "#44000000"
                         border.width: active ? 2 : 1
